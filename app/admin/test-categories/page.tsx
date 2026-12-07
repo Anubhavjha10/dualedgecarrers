@@ -77,16 +77,24 @@ export default function AdminTestCategoriesPage() {
               <h2 className="text-base font-bold text-[#0B1C39] pb-3 border-b border-slate-100">
                 {grp} ({testCategories[grp].length})
               </h2>
-              <ul className="mt-4 space-y-2 text-sm">
-                {testCategories[grp].map((cat) => (
-                  <li
-                    key={cat}
-                    className="px-3 py-2 rounded-xl bg-[#FAFCFF] border border-slate-100 font-semibold text-[#0B1C39]"
-                  >
-                    {cat}
-                  </li>
-                ))}
-              </ul>
+              <div className="mt-4 space-y-2 text-sm">
+                {testCategories[grp].length === 0 ? (
+                  <p className="text-xs text-[#5C6B7F]">
+                    No test categories added yet.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {testCategories[grp].map((cat) => (
+                      <li
+                        key={cat}
+                        className="px-3 py-2 rounded-xl bg-[#FAFCFF] border border-slate-100 font-semibold text-[#0B1C39]"
+                      >
+                        {cat}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           ))}
         </div>

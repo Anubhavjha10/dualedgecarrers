@@ -1334,3 +1334,297 @@ export async function updateTestSeriesApi(
     }),
   });
 }
+
+import type {
+  Course,
+  CourseMainCategory,
+  CoursePackage,
+} from "@/lib/types/platform";
+
+export type BackendCourseMainCategory = "ENGINEERING" | "MEDICAL" | "TECHNICAL";
+export type BackendPackageCategory =
+  | "ENGINEERING"
+  | "MEDICAL"
+  | "TECHNICAL"
+  | "ALL";
+
+export interface BackendCourseSubCategoryResponse {
+  id: string;
+  mainCategory: BackendCourseMainCategory;
+  name: string;
+}
+
+export interface BackendTrainingCourseResponse {
+  id: string;
+  slug: string;
+  title: string;
+  category: BackendCourseMainCategory;
+  subCategory: string;
+  shortDescription: string | null;
+  overview: string | null;
+  thumbnail: string | null;
+  duration: string | null;
+  includedSubjects: string[];
+  syllabus: string[];
+  learningOutcomes: string[];
+  testPapersCount: number;
+  originalPrice: number;
+  discountedPrice: number;
+  isFeatured: boolean;
+  isPublished: boolean;
+  isArchived: boolean;
+}
+
+export interface BackendCoursePackageResponse {
+  id: string;
+  title: string;
+  category: BackendPackageCategory;
+  description: string | null;
+  includedCourseIds: string[];
+  includedTestIds: string[];
+  duration: string | null;
+  originalPrice: number;
+  discountedPrice: number;
+  isFeatured: boolean;
+  isPublished: boolean;
+}
+
+export function mapCourseMainCategoryFromBackend(
+  cat: BackendCourseMainCategory
+): CourseMainCategory {
+  switch (cat) {
+    case "MEDICAL":
+      return "Medical";
+    case "TECHNICAL":
+      return "Technical";
+    default:
+      return "Engineering";
+  }
+}
+
+export function mapCourseMainCategoryToBackend(
+  cat: CourseMainCategory
+): BackendCourseMainCategory {
+  switch (cat) {
+    case "Medical":
+      return "MEDICAL";
+    case "Technical":
+      return "TECHNICAL";
+    default:
+      return "ENGINEERING";
+  }
+}
+
+export function mapBackendSubCategoriesToRecord(
+  items: BackendCourseSubCategoryResponse[]
+): Record<CourseMainCategory, string[]> {
+  const result: Record<CourseMainCategory, string[]> = {
+    Engineering: [],
+    Medical: [],
+    Technical: [],
+  };
+  for (const item of items) {
+    const key = mapCourseMainCategoryFromBackend(item.mainCategory);
+    if (!result[key].includes(item.name)) {
+      result[key].push(item.name);
+    }
+  }
+  return result;
+}
+
+export function mapBackendTrainingCourseToFrontend(
+  c: BackendTrainingCourseResponse
+): Course {
+  return {
+    id: c.id,
+    slug: c.slug,
+    title: c.title,
+    category: mapCourseMainCategoryFromBackend(c.category),
+    subCategory: c.subCategory,
+    shortDescription: c.shortDescription ?? "",
+    overview: c.overview ?? "",
+    thumbnail: c.thumbnail || "/images/engineering-lab.jpg",
+    duration: c.duration ?? "",
+    includedSubjects: c.includedSubjects ?? [],
+    syllabus: c.syllabus ?? [],
+    learningOutcomes: c.learningOutcomes ?? [],
+    testPapersCount: c.testPapersCount,
+    originalPrice: c.originalPrice,
+    discountedPrice: c.discountedPrice,
+    isFeatured: c.isFeatured,
+    isPublished: c.isPublished,
+    isArchived: c.isArchived,
+  };
+}
+
+export function mapBackendCoursePackageToFrontend(
+  p: BackendCoursePackageResponse
+): CoursePackage {
+  const cat: CoursePackage["category"] =
+    p.category === "ALL"
+      ? "All"
+      : p.category === "MEDICAL"
+        ? "Medical"
+        : p.category === "TECHNICAL"
+          ? "Technical"
+          : "Engineering";
+  return {
+    id: p.id,
+    title: p.title,
+    category: cat,
+    description: p.description ?? "",
+    includedCourseIds: p.includedCourseIds ?? [],
+    includedTestIds: p.includedTestIds ?? [],
+    duration: p.duration ?? "",
+    originalPrice: p.originalPrice,
+    discountedPrice: p.discountedPrice,
+    isFeatured: p.isFeatured,
+    isPublished: p.isPublished,
+  };
+}
+
+function toBackendCoursePayload(c: Course) {
+  return {
+    slug: c.slug,
+    title: c.title,
+    category: mapCourseMainCategoryToBackend(c.category),
+    subCategory: c.subCategory,
+    shortDescription: c.shortDescription,
+    overview: c.overview,
+    thumbnail: c.thumbnail,
+    duration: c.duration,
+    includedSubjects: c.includedSubjects,
+    syllabus: c.syllabus,
+    learningOutcomes: c.learningOutcomes,
+    testPapersCount: c.testPapersCount,
+    originalPrice: c.originalPrice,
+    discountedPrice: c.discountedPrice,
+    isFeatured: c.isFeatured,
+    isPublished: c.isPublished,
+    isArchived: Boolean(c.isArchived),
+  };
+}
+
+function toBackendPackagePayload(p: CoursePackage) {
+  const category: BackendPackageCategory =
+    p.category === "All"
+      ? "ALL"
+      : mapCourseMainCategoryToBackend(p.category);
+  return {
+    title: p.title,
+    category,
+    description: p.description,
+    includedCourseIds: p.includedCourseIds,
+    includedTestIds: p.includedTestIds,
+    duration: p.duration,
+    originalPrice: p.originalPrice,
+    discountedPrice: p.discountedPrice,
+    isFeatured: p.isFeatured,
+    isPublished: p.isPublished,
+  };
+}
+
+export async function getCourseSubCategoriesApi(): Promise<
+  BackendCourseSubCategoryResponse[]
+> {
+  return apiV1Request<BackendCourseSubCategoryResponse[]>(
+    "/api/v1/course-categories",
+    { method: "GET", skipAuth: true }
+  );
+}
+
+export async function addCourseSubCategoryApi(
+  main: CourseMainCategory,
+  name: string
+): Promise<BackendCourseSubCategoryResponse> {
+  return apiV1Request<BackendCourseSubCategoryResponse>(
+    "/api/v1/course-categories",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        mainCategory: mapCourseMainCategoryToBackend(main),
+        name,
+      }),
+    }
+  );
+}
+
+export async function getTrainingCoursesApi(
+  includeAll = false
+): Promise<BackendTrainingCourseResponse[]> {
+  return apiV1Request<BackendTrainingCourseResponse[]>(
+    `/api/v1/training-courses${includeAll ? "?includeAll=true" : ""}`,
+    { method: "GET", skipAuth: !includeAll }
+  );
+}
+
+export async function createTrainingCourseApi(
+  c: Course
+): Promise<BackendTrainingCourseResponse> {
+  return apiV1Request<BackendTrainingCourseResponse>(
+    "/api/v1/training-courses",
+    {
+      method: "POST",
+      body: JSON.stringify(toBackendCoursePayload(c)),
+    }
+  );
+}
+
+export async function updateTrainingCourseApi(
+  id: string,
+  c: Course
+): Promise<BackendTrainingCourseResponse> {
+  return apiV1Request<BackendTrainingCourseResponse>(
+    `/api/v1/training-courses/${id}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(toBackendCoursePayload(c)),
+    }
+  );
+}
+
+export async function deleteTrainingCourseApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/training-courses/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getCoursePackagesApi(
+  includeAll = false
+): Promise<BackendCoursePackageResponse[]> {
+  return apiV1Request<BackendCoursePackageResponse[]>(
+    `/api/v1/course-packages${includeAll ? "?includeAll=true" : ""}`,
+    { method: "GET", skipAuth: !includeAll }
+  );
+}
+
+export async function createCoursePackageApi(
+  p: CoursePackage
+): Promise<BackendCoursePackageResponse> {
+  return apiV1Request<BackendCoursePackageResponse>(
+    "/api/v1/course-packages",
+    {
+      method: "POST",
+      body: JSON.stringify(toBackendPackagePayload(p)),
+    }
+  );
+}
+
+export async function updateCoursePackageApi(
+  id: string,
+  p: CoursePackage
+): Promise<BackendCoursePackageResponse> {
+  return apiV1Request<BackendCoursePackageResponse>(
+    `/api/v1/course-packages/${id}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(toBackendPackagePayload(p)),
+    }
+  );
+}
+
+export async function deleteCoursePackageApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/course-packages/${id}`, {
+    method: "DELETE",
+  });
+}

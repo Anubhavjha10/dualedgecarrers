@@ -22,12 +22,10 @@ import type {
   WebsiteContentConfig,
 } from "@/lib/types/platform";
 import {
-  DEFAULT_TEST_CATEGORIES,
   DEFAULT_WEBSITE_CONTENT,
+  EMPTY_COURSE_SUBCATEGORIES,
   EMPTY_STUDENT_PROFILE,
-  ENGINEERING_SUBCATEGORIES,
-  MEDICAL_SUBCATEGORIES,
-  TECHNICAL_SUBCATEGORIES,
+  EMPTY_TEST_CATEGORIES,
 } from "@/lib/data/platform-defaults";
 import { gradeTestSubmission } from "@/lib/services/backend-adapters";
 import {
@@ -97,6 +95,19 @@ import {
   updateTestPaperApi,
   updateTestSeriesApi,
   upsertCouponApi,
+  addCourseSubCategoryApi,
+  createCoursePackageApi,
+  createTrainingCourseApi,
+  deleteCoursePackageApi,
+  deleteTrainingCourseApi,
+  getCoursePackagesApi,
+  getCourseSubCategoriesApi,
+  getTrainingCoursesApi,
+  mapBackendCoursePackageToFrontend,
+  mapBackendSubCategoriesToRecord,
+  mapBackendTrainingCourseToFrontend,
+  updateCoursePackageApi,
+  updateTrainingCourseApi,
 } from "@/lib/services/platform-api";
 
 interface PlatformContextValue {
@@ -289,11 +300,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [courseSubCategories, setCourseSubCategories] = useState<
     Record<CourseMainCategory, string[]>
-  >({
-    Engineering: ENGINEERING_SUBCATEGORIES,
-    Medical: MEDICAL_SUBCATEGORIES,
-    Technical: TECHNICAL_SUBCATEGORIES,
-  });
+  >(EMPTY_COURSE_SUBCATEGORIES);
   const [packages, setPackages] = useState<CoursePackage[]>([]);
   const [enrolledCourseIds, setEnrolledCourseIds] = useState<string[]>([]);
   const [testPapers, setTestPapers] = useState<TestPaper[]>([]);
@@ -301,7 +308,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     Engineering: string[];
     Medical: string[];
     Other: string[];
-  }>(DEFAULT_TEST_CATEGORIES);
+  }>(EMPTY_TEST_CATEGORIES);
   const [questions, setQuestions] = useState<TestQuestion[]>([]);
   const [testSeries, setTestSeries] = useState<TestSeriesBundle[]>([]);
   const [results, setResults] = useState<TestResult[]>([]);
@@ -336,6 +343,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             backendQuestions,
             backendPapers,
             backendSeries,
+            backendCourses,
+            backendPackages,
+            backendSubCats,
           ] = await Promise.all([
             getEnquiriesApi(),
             getUsersByRoleApi("STUDENT"),
@@ -343,6 +353,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             getQuestionsApi(),
             getTestPapersApi(true),
             getTestSeriesApi(true),
+            getTrainingCoursesApi(true),
+            getCoursePackagesApi(true),
+            getCourseSubCategoriesApi(),
           ]);
           setInquiries(backendEnquiries.map(mapBackendEnquiryToFrontend));
           setStudents(
@@ -350,8 +363,26 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           );
           setCoupons(backendCoupons.map(mapBackendCouponToFrontend));
           setQuestions(backendQuestions.map(mapBackendQuestionToFrontend));
-          setTestPapers(backendPapers.map(mapBackendTestPaperToFrontend));
+          const mappedPapers = backendPapers.map(mapBackendTestPaperToFrontend);
+          setTestPapers(mappedPapers);
+          setTestCategories((prev) => {
+            const next = {
+              Engineering: [...prev.Engineering],
+              Medical: [...prev.Medical],
+              Other: [...prev.Other],
+            };
+            for (const p of mappedPapers) {
+              const cat = p.examCategory.trim();
+              if (cat && !next[p.mainCategory].includes(cat)) {
+                next[p.mainCategory].push(cat);
+              }
+            }
+            return next;
+          });
           setTestSeries(backendSeries.map(mapBackendTestSeriesToFrontend));
+          setCourses(backendCourses.map(mapBackendTrainingCourseToFrontend));
+          setPackages(backendPackages.map(mapBackendCoursePackageToFrontend));
+          setCourseSubCategories(mapBackendSubCategoriesToRecord(backendSubCats));
         } catch {
           // Keep existing fallback data if admin fetch fails
         }
@@ -691,18 +722,52 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const hydrateAuth = async () => {
       try {
-        const [services, pubPapers, pubSeries] = await Promise.all([
+        const [
+          services,
+          pubPapers,
+          pubSeries,
+          pubCourses,
+          pubPackages,
+          pubSubCats,
+        ] = await Promise.all([
           getApplicationServicesApi().catch(() => []),
           getTestPapersApi(false).catch(() => null),
           getTestSeriesApi(false).catch(() => null),
+          getTrainingCoursesApi(false).catch(() => null),
+          getCoursePackagesApi(false).catch(() => null),
+          getCourseSubCategoriesApi().catch(() => null),
         ]);
         if (active) {
           setApplicationServices(services.filter((s) => s.isActive));
           if (pubPapers) {
-            setTestPapers(pubPapers.map(mapBackendTestPaperToFrontend));
+            const mappedPubPapers = pubPapers.map(mapBackendTestPaperToFrontend);
+            setTestPapers(mappedPubPapers);
+            setTestCategories((prev) => {
+              const next = {
+                Engineering: [...prev.Engineering],
+                Medical: [...prev.Medical],
+                Other: [...prev.Other],
+              };
+              for (const p of mappedPubPapers) {
+                const cat = p.examCategory.trim();
+                if (cat && !next[p.mainCategory].includes(cat)) {
+                  next[p.mainCategory].push(cat);
+                }
+              }
+              return next;
+            });
           }
           if (pubSeries) {
             setTestSeries(pubSeries.map(mapBackendTestSeriesToFrontend));
+          }
+          if (pubCourses) {
+            setCourses(pubCourses.map(mapBackendTrainingCourseToFrontend));
+          }
+          if (pubPackages) {
+            setPackages(pubPackages.map(mapBackendCoursePackageToFrontend));
+          }
+          if (pubSubCats) {
+            setCourseSubCategories(mapBackendSubCategoriesToRecord(pubSubCats));
           }
         }
       } catch {
@@ -836,7 +901,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Courses & Categories
+  // Courses, Sub-Categories & Packages
   const addCourseSubCategory = (main: CourseMainCategory, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
@@ -844,9 +909,19 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       [main]: prev[main].includes(trimmed) ? prev[main] : [...prev[main], trimmed],
     }));
+    void addCourseSubCategoryApi(main, trimmed).catch(() => {});
   };
 
   const upsertCourse = (course: Course) => {
+    const isUuid = UUID_REGEX.test(course.id);
+    if (course.subCategory.trim()) {
+      setCourseSubCategories((prev) => ({
+        ...prev,
+        [course.category]: prev[course.category].includes(course.subCategory.trim())
+          ? prev[course.category]
+          : [...prev[course.category], course.subCategory.trim()],
+      }));
+    }
     setCourses((prev) => {
       const exists = prev.some((c) => c.id === course.id);
       if (exists) {
@@ -854,22 +929,53 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       }
       return [course, ...prev];
     });
+    const req = isUuid
+      ? updateTrainingCourseApi(course.id, course)
+      : createTrainingCourseApi(course);
+    void req
+      .then((saved) => {
+        const mapped = mapBackendTrainingCourseToFrontend(saved);
+        setCourses((prev) => [
+          mapped,
+          ...prev.filter((c) => c.id !== course.id && c.id !== mapped.id),
+        ]);
+      })
+      .catch(() => {});
   };
 
   const deleteCourse = (id: string) => {
     setCourses((prev) => prev.filter((c) => c.id !== id));
+    if (UUID_REGEX.test(id)) {
+      void deleteTrainingCourseApi(id).catch(() => {});
+    }
   };
 
   const upsertPackage = (pkg: CoursePackage) => {
+    const isUuid = UUID_REGEX.test(pkg.id);
     setPackages((prev) => {
       const exists = prev.some((p) => p.id === pkg.id);
       if (exists) return prev.map((p) => (p.id === pkg.id ? pkg : p));
       return [pkg, ...prev];
     });
+    const req = isUuid
+      ? updateCoursePackageApi(pkg.id, pkg)
+      : createCoursePackageApi(pkg);
+    void req
+      .then((saved) => {
+        const mapped = mapBackendCoursePackageToFrontend(saved);
+        setPackages((prev) => [
+          mapped,
+          ...prev.filter((p) => p.id !== pkg.id && p.id !== mapped.id),
+        ]);
+      })
+      .catch(() => {});
   };
 
   const deletePackage = (id: string) => {
     setPackages((prev) => prev.filter((p) => p.id !== id));
+    if (UUID_REGEX.test(id)) {
+      void deleteCoursePackageApi(id).catch(() => {});
+    }
   };
 
   // Test Papers & Questions
@@ -887,6 +993,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
   const upsertTestPaper = (test: TestPaper) => {
     const isUuid = UUID_REGEX.test(test.id);
+    if (test.examCategory.trim()) {
+      setTestCategories((prev) => ({
+        ...prev,
+        [test.mainCategory]: prev[test.mainCategory].includes(
+          test.examCategory.trim()
+        )
+          ? prev[test.mainCategory]
+          : [...prev[test.mainCategory], test.examCategory.trim()],
+      }));
+    }
     setTestPapers((prev) => {
       const exists = prev.some((t) => t.id === test.id);
       if (exists) return prev.map((t) => (t.id === test.id ? test : t));

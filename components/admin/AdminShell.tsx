@@ -136,7 +136,8 @@ export default function AdminShell({
         >
           {ADMIN_NAV.map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href;
+            const active =
+              pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}

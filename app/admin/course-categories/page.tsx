@@ -76,14 +76,20 @@ export default function AdminCourseCategoriesPage() {
                 {cat} Categories ({courseSubCategories[cat].length})
               </h2>
               <div className="mt-4 flex flex-wrap gap-2">
-                {courseSubCategories[cat].map((sub) => (
-                  <span
-                    key={sub}
-                    className="text-xs font-semibold px-3 py-1.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4]"
-                  >
-                    {sub}
-                  </span>
-                ))}
+                {courseSubCategories[cat].length === 0 ? (
+                  <p className="text-xs text-[#5C6B7F]">
+                    No sub-categories added yet.
+                  </p>
+                ) : (
+                  courseSubCategories[cat].map((sub) => (
+                    <span
+                      key={sub}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4]"
+                    >
+                      {sub}
+                    </span>
+                  ))
+                )}
               </div>
             </div>
           ))}

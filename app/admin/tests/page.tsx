@@ -27,22 +27,19 @@ export default function AdminTestPapersPage() {
             slug: "",
             title: "",
             mainCategory: "Engineering",
-            examCategory: testCategories.Engineering[0] ?? "JEE Main",
+            examCategory: testCategories.Engineering[0] ?? "",
             examYear: "2026",
-            subject: "Physics, Chemistry & Mathematics",
-            totalQuestions: 4,
-            maxMarks: 16,
+            subject: "",
+            totalQuestions: 0,
+            maxMarks: 0,
             durationMinutes: 15,
             difficulty: "Moderate",
             price: 199,
             isFree: false,
             isPublished: true,
             isFeatured: false,
-            instructions: [
-              "Marking scheme: +4 correct, -1 incorrect.",
-              "Solutions are unlocked after submission.",
-            ],
-            questionIds: questions.slice(0, 4).map((q) => q.id),
+            instructions: [],
+            questionIds: [],
           }
     );
   };
@@ -246,19 +243,21 @@ export default function AdminTestPapersPage() {
                 <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
                   Exam Category
                 </label>
-                <select
+                <input
+                  type="text"
+                  list="admin-test-category-options"
                   value={editing.examCategory}
                   onChange={(e) =>
                     setEditing({ ...editing, examCategory: e.target.value })
                   }
+                  placeholder="Select or type exam category..."
                   className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2.5 text-sm"
-                >
+                />
+                <datalist id="admin-test-category-options">
                   {(testCategories[editing.mainCategory] || []).map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
+                    <option key={cat} value={cat} />
                   ))}
-                </select>
+                </datalist>
               </div>
 
               <div>
