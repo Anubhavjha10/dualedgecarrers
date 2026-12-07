@@ -439,9 +439,9 @@ export default function AdmissionProfilingForm({
             exams ? `Target Exams: ${exams}` : "",
             `State: ${formData.domicileState}`,
             `Address: ${formData.cityAndAddress}`,
-            `10th: ${formData.tenthPercentage}%`,
+            `10th: ${formData.tenthPercentage.trim().replace(/%+$/, "")}%`,
             formData.twelfthPercentage
-              ? `12th: ${formData.twelfthPercentage}%`
+              ? `12th: ${formData.twelfthPercentage.trim().replace(/%+$/, "")}%`
               : "",
             `Target Segment: ${formData.targetSegment}`,
             `Annual Budget: ${formData.annualFeeBudget}`,

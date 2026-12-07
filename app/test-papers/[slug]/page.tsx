@@ -16,13 +16,17 @@ import {
 import PageBanner from "@/components/sections/PageBanner";
 import OnlineTestEngine from "@/components/tests/OnlineTestEngine";
 import { usePlatform } from "@/lib/context/PlatformContext";
-import type { TestQuestion } from "@/lib/types/platform";
+import { getTestPaperDetailApi, mapBackendPublicQuestionToFrontend } from "@/lib/services/platform-api";
+import type { PublicTestQuestion, TestQuestion } from "@/lib/types/platform";
 
 export default function TestPaperDetailPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
   const { testPapers, questions, isTestUnlocked, addToCart } = usePlatform();
   const [started, setStarted] = useState(false);
+  const [loadingPaper, setLoadingPaper] = useState(false);
+  const [serverQuestions, setServerQuestions] = useState<PublicTestQuestion[]>([]);
+  const [startError, setStartError] = useState("");
 
   const testPaper = testPapers.find((t) => t.slug === params.slug);
 
@@ -51,6 +55,33 @@ export default function TestPaperDetailPage() {
     .map((qid) => questions.find((q) => q.id === qid))
     .filter((q): q is TestQuestion => Boolean(q));
 
+  const handleStartTest = async () => {
+    if (!testPaper) return;
+    setStartError("");
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRegex.test(testPaper.id)) {
+      setLoadingPaper(true);
+      try {
+        const detail = await getTestPaperDetailApi(testPaper.slug);
+        setServerQuestions(
+          detail.questions.map(mapBackendPublicQuestionToFrontend)
+        );
+        setStarted(true);
+      } catch (err) {
+        setStartError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load test questions from server."
+        );
+      } finally {
+        setLoadingPaper(false);
+      }
+      return;
+    }
+    setStarted(true);
+  };
+
   const handleBuy = () => {
     addToCart({
       id: testPaper.id,
@@ -75,6 +106,7 @@ export default function TestPaperDetailPage() {
             <OnlineTestEngine
               testPaper={testPaper}
               rawQuestions={paperQuestions}
+              serverQuestions={serverQuestions}
             />
           ) : (
             <div className="bg-white rounded-3xl border border-slate-200 p-7 sm:p-10 shadow-sm space-y-8">

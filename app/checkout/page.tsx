@@ -17,6 +17,7 @@ import PageBanner from "@/components/sections/PageBanner";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import {
   createRazorpayOrderApi,
+  validateCouponApi,
   verifyRazorpayPaymentApi,
 } from "@/lib/services/platform-api";
 import type { Order } from "@/lib/types/platform";
@@ -104,35 +105,63 @@ export default function CheckoutPage() {
 
   const [couponInput, setCouponInput] = useState("");
   const [appliedCouponCode, setAppliedCouponCode] = useState("");
+  const [validatedDiscountPercent, setValidatedDiscountPercent] = useState(0);
   const [couponFeedback, setCouponFeedback] = useState("");
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
 
   const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
-  const activeCoupon = appliedCouponCode
+  const localMatch = appliedCouponCode
     ? coupons.find(
         (c) =>
           c.code.toUpperCase() === appliedCouponCode.toUpperCase() && c.isActive
       )
     : undefined;
-  const discount = activeCoupon
-    ? Math.round((subtotal * activeCoupon.discountPercent) / 100)
-    : 0;
+  const effectivePercent =
+    validatedDiscountPercent > 0
+      ? validatedDiscountPercent
+      : localMatch?.discountPercent ?? 0;
+  const discount =
+    appliedCouponCode && effectivePercent > 0
+      ? Math.round((subtotal * effectivePercent) / 100)
+      : 0;
   const total = Math.max(0, subtotal - discount);
 
-  const handleApplyCoupon = () => {
+  const handleApplyCoupon = async () => {
     const code = couponInput.trim().toUpperCase();
-    const match = coupons.find((c) => c.code.toUpperCase() === code && c.isActive);
-    if (!match) {
-      setAppliedCouponCode("");
-      setCouponFeedback("Invalid or inactive coupon code.");
-      return;
+    if (!code) return;
+    setValidatingCoupon(true);
+    try {
+      const res = await validateCouponApi({ code, subtotal });
+      if (res.valid) {
+        setAppliedCouponCode(res.code);
+        setValidatedDiscountPercent(res.discountPercent);
+        setCouponFeedback(res.message);
+      } else {
+        setAppliedCouponCode("");
+        setValidatedDiscountPercent(0);
+        setCouponFeedback(res.message || "Invalid or inactive coupon code.");
+      }
+    } catch {
+      const match = coupons.find(
+        (c) => c.code.toUpperCase() === code && c.isActive
+      );
+      if (!match) {
+        setAppliedCouponCode("");
+        setValidatedDiscountPercent(0);
+        setCouponFeedback("Invalid or inactive coupon code.");
+      } else {
+        setAppliedCouponCode(match.code);
+        setValidatedDiscountPercent(match.discountPercent);
+        setCouponFeedback(
+          `Applied ${match.code}: ${match.discountPercent}% discount.`
+        );
+      }
+    } finally {
+      setValidatingCoupon(false);
     }
-    setAppliedCouponCode(match.code);
-    setCouponFeedback(
-      `Applied ${match.code}: ${match.discountPercent}% discount.`
-    );
   };
 
   const handleRazorpayCheckout = async () => {
@@ -377,10 +406,11 @@ export default function CheckoutPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={handleApplyCoupon}
-                      className="bg-[#0B1C39] hover:bg-[#0D5EF4] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl transition-colors"
+                      disabled={validatingCoupon}
+                      onClick={() => void handleApplyCoupon()}
+                      className="bg-[#0B1C39] hover:bg-[#0D5EF4] disabled:opacity-60 text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl transition-colors"
                     >
-                      Apply
+                      {validatingCoupon ? "Checking..." : "Apply"}
                     </button>
                   </div>
                   {couponFeedback && (

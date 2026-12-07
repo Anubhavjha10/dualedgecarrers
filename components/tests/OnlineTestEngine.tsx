@@ -16,7 +16,7 @@ import {
   RotateCcw,
   XCircle,
 } from "lucide-react";
-import type { TestPaper, TestQuestion, TestResult } from "@/lib/types/platform";
+import type { PublicTestQuestion, TestPaper, TestQuestion, TestResult } from "@/lib/types/platform";
 import { sanitizeQuestionsForExam } from "@/lib/services/backend-adapters";
 import { usePlatform } from "@/lib/context/PlatformContext";
 
@@ -35,17 +35,22 @@ function formatClock(totalSeconds: number) {
 
 export default function OnlineTestEngine({
   testPaper,
-  rawQuestions,
+  rawQuestions = [],
+  serverQuestions,
 }: {
   testPaper: TestPaper;
-  rawQuestions: TestQuestion[];
+  rawQuestions?: TestQuestion[];
+  serverQuestions?: PublicTestQuestion[];
 }) {
   const { submitTestAttempt } = usePlatform();
 
-  // Strictly strip answers and explanations before serving to the exam interface
+  // Prefer server-sanitized PublicTestQuestion[] (zero answer keys in browser); fallback to local sanitize
   const publicQuestions = useMemo(
-    () => sanitizeQuestionsForExam(rawQuestions),
-    [rawQuestions]
+    () =>
+      serverQuestions && serverQuestions.length > 0
+        ? serverQuestions
+        : sanitizeQuestionsForExam(rawQuestions),
+    [serverQuestions, rawQuestions]
   );
 
   const totalSeconds = testPaper.durationMinutes * 60;
@@ -59,23 +64,30 @@ export default function OnlineTestEngine({
     Record<string, boolean>
   >({});
   const [secondsLeft, setSecondsLeft] = useState(totalSeconds);
+  const [submitting, setSubmitting] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<TestResult | null>(
     null
   );
 
-  const handleFinalSubmit = useCallback(() => {
-    if (submittedResult) return;
-    const elapsed = Math.max(1, totalSeconds - secondsLeft);
-    const res = submitTestAttempt({
-      testPaperId: testPaper.id,
-      answers,
-      timeTakenSeconds: elapsed,
-    });
-    if (res) {
-      setSubmittedResult(res);
+  const handleFinalSubmit = useCallback(async () => {
+    if (submittedResult || submitting) return;
+    setSubmitting(true);
+    try {
+      const elapsed = Math.max(1, totalSeconds - secondsLeft);
+      const res = await submitTestAttempt({
+        testPaperId: testPaper.id,
+        answers,
+        timeTakenSeconds: elapsed,
+      });
+      if (res) {
+        setSubmittedResult(res);
+      }
+    } finally {
+      setSubmitting(false);
     }
   }, [
     submittedResult,
+    submitting,
     totalSeconds,
     secondsLeft,
     submitTestAttempt,
@@ -183,8 +195,8 @@ export default function OnlineTestEngine({
               </h2>
               <p className="mt-1 text-sm text-[#5C6B7F]">
                 Completed in {formatClock(submittedResult.timeTakenSeconds)} •
-                Evaluated with +{rawQuestions[0]?.marks ?? 4} / -
-                {rawQuestions[0]?.negativeMarks ?? 1} marking
+                Evaluated with +{publicQuestions[0]?.marks ?? 4} / -
+                {publicQuestions[0]?.negativeMarks ?? 1} marking
               </p>
             </div>
 
