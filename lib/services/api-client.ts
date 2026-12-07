@@ -6,7 +6,12 @@ import {
 } from "@/lib/services/auth-storage";
 
 export const API_BASE_URL =
-  (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080").replace(/\/+$/, "");
+  typeof window !== "undefined" && process.env.NEXT_PUBLIC_DIRECT_API !== "true"
+    ? ""
+    : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080").replace(
+        /\/+$/,
+        ""
+      );
 
 export interface ApiResponse<T> {
   success: boolean;
