@@ -1,4 +1,5 @@
 import { apiRequest, apiV1Request } from "@/lib/services/api-client";
+import { updateStoredTokens } from "@/lib/services/auth-storage";
 import type { ApplicationStatus, Inquiry, StreamType, User } from "@/lib/types/platform";
 
 export type BackendEnquiryType =
@@ -821,6 +822,22 @@ export async function resetPasswordApi(payload: {
     skipAuth: true,
     skipRefresh: true,
   });
+}
+
+export async function changePasswordApi(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<BackendAuthResponse> {
+  const res = await apiV1Request<BackendAuthResponse>("/api/v1/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  updateStoredTokens({
+    accessToken: res.accessToken,
+    refreshToken: res.refreshToken,
+    user: mapBackendUserToFrontend(res.user),
+  });
+  return res;
 }
 
 export interface BackendCouponResponse {

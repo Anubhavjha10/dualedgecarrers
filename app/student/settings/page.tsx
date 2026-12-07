@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
-import { CheckCircle2, Lock, Save } from "lucide-react";
+import { CheckCircle2, Save } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
+import ChangePasswordCard from "@/components/auth/ChangePasswordCard";
 import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function StudentSettingsPage() {
@@ -45,17 +45,9 @@ export default function StudentSettingsPage() {
               </span>
             </div>
           </div>
-
-          <div className="pt-2">
-            <Link
-              href="/forgot-password"
-              className="inline-flex items-center gap-2 text-xs font-bold text-[#0D5EF4] bg-[#EFF7FF] px-4 py-2.5 rounded-full hover:bg-blue-100"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Request Password Reset</span>
-            </Link>
-          </div>
         </div>
+
+        <ChangePasswordCard />
 
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
           <h2 className="text-base font-bold text-[#0B1C39] pb-3 border-b border-slate-100">
