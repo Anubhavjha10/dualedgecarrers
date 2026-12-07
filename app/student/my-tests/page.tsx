@@ -27,7 +27,7 @@ export default function StudentMyTestsPage() {
             <div className="flex items-center gap-2.5">
               <Lock className="w-4 h-4 text-amber-700 shrink-0" />
               <span>
-                You have <strong>{pendingOrders.length}</strong> pending demo
+                You have <strong>{pendingOrders.length}</strong> pending
                 order(s). Paid test papers remain locked until backend Razorpay
                 payment verification is completed.
               </span>

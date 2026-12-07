@@ -34,7 +34,7 @@ export default function AdminOrdersPage() {
           <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
           <div>
             <strong>Audited Payment Integrity Policy:</strong> Admins cannot
-            manually mark an unverified demo/pending order as &ldquo;Payment
+            manually mark an unverified or pending order as &ldquo;Payment
             Successful&rdquo; from the frontend UI. Payment status transitions
             require verified Razorpay webhook signatures and server-side audit
             logs.
@@ -155,7 +155,7 @@ export default function AdminOrdersPage() {
               </p>
               <p>
                 <strong>Backend Verified:</strong>{" "}
-                {selectedOrder.payment.verifiedByBackend ? "Yes" : "No (Demo)"}
+                {selectedOrder.payment.verifiedByBackend ? "Yes" : "No"}
               </p>
               <p>
                 <strong>Total:</strong> ₹

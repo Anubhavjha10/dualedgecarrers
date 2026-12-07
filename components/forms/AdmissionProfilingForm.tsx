@@ -11,11 +11,11 @@ import {
   ClipboardCheck,
   Edit3,
   FileText,
-  Lock,
   Phone,
   RotateCcw,
 } from "lucide-react";
 import { BRAND } from "@/lib/site-data";
+import { usePlatform } from "@/lib/context/PlatformContext";
 
 export interface AdmissionProfileData {
   // Section 1: Candidate & Guardian Particulars
@@ -58,9 +58,6 @@ export interface AdmissionProfileData {
   studentSignature: string;
   parentSignature: string;
 
-  // Reserved Admin-Only Evaluation (hidden from public visitors)
-  assignedCounselor: string;
-  priority: "Hot" | "Warm" | "Nurture" | "";
 }
 
 const INITIAL_FORM_DATA: AdmissionProfileData = {
@@ -98,8 +95,6 @@ const INITIAL_FORM_DATA: AdmissionProfileData = {
   studentSignature: "",
   parentSignature: "",
 
-  assignedCounselor: "",
-  priority: "",
 };
 
 const STEPS = [
@@ -219,101 +214,29 @@ const FEE_BUDGETS = [
   "₹7 Lakh – ₹15 Lakh / Year",
 ];
 
-/**
- * Reserved Admin-Only Evaluation Section.
- * Kept hidden from normal public visitors (`isAdminVisible = false`) until future admin role integration.
- */
-function AdminEvaluationSection({
-  formData,
-  onChange,
-  isAdminVisible = false,
-}: {
-  formData: AdmissionProfileData;
-  onChange: (
-    field: keyof AdmissionProfileData,
-    value: AdmissionProfileData[keyof AdmissionProfileData]
-  ) => void;
-  isAdminVisible?: boolean;
-}) {
-  if (!isAdminVisible) {
-    return null;
-  }
-
-  return (
-    <section
-      aria-label="Official Evaluation — Admin Only"
-      className="mt-8 rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50/70 p-6"
-    >
-      <div className="flex items-center justify-between gap-2 pb-3 border-b border-amber-200">
-        <div className="flex items-center gap-2 text-amber-900 font-bold text-sm uppercase tracking-wider">
-          <Lock className="w-4 h-4" />
-          <span>Official Evaluation — Admin Only</span>
-        </div>
-        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900">
-          Internal Use
-        </span>
-      </div>
-
-      <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div>
-          <label className="block text-sm font-semibold text-[#0B1C39] mb-1.5">
-            Assigned Counselor
-          </label>
-          <input
-            type="text"
-            value={formData.assignedCounselor}
-            onChange={(e) => onChange("assignedCounselor", e.target.value)}
-            placeholder="Counselor full name"
-            className="w-full rounded-xl bg-white border border-amber-300 px-4 py-3 text-sm text-[#0B1C39]"
-          />
-        </div>
-
-        <div>
-          <span className="block text-sm font-semibold text-[#0B1C39] mb-1.5">
-            Priority
-          </span>
-          <div className="flex flex-wrap gap-3 pt-1">
-            {(["Hot", "Warm", "Nurture"] as const).map((level) => (
-              <label
-                key={level}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white border border-amber-300 text-sm font-medium cursor-pointer"
-              >
-                <input
-                  type="radio"
-                  name="adminPriority"
-                  value={level}
-                  checked={formData.priority === level}
-                  onChange={() => onChange("priority", level)}
-                  className="accent-[#0D5EF4]"
-                />
-                <span>{level}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 const inputBaseClass =
   "w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-4 py-3 text-sm text-[#0B1C39] placeholder:text-slate-400 focus:bg-white focus:border-[#0D5EF4] focus:outline-none focus:ring-2 focus:ring-[#0D5EF4]/15 transition-all";
 
 export interface AdmissionProfilingFormProps {
   prefillData?: Partial<AdmissionProfileData>;
-  onSubmitSuccess?: (data: AdmissionProfileData) => string | void;
+  onSubmitSuccess?: (
+    data: AdmissionProfileData
+  ) => Promise<string | void> | string | void;
 }
 
 export default function AdmissionProfilingForm({
   prefillData,
   onSubmitSuccess,
 }: AdmissionProfilingFormProps = {}) {
+  const { submitEnquiryToBackend } = usePlatform();
   const [formData, setFormData] = useState<AdmissionProfileData>(() => ({
     ...INITIAL_FORM_DATA,
     ...prefillData,
   }));
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string>("");
+  const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitted, setSubmitted] = useState<boolean>(false);
   const [referenceNumber, setReferenceNumber] = useState<string>("");
 
@@ -475,19 +398,71 @@ export default function AdmissionProfilingForm({
     window.scrollTo({ top: 220, behavior: "smooth" });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Validate declaration step as final safeguard before showing frontend confirmation
     if (!validateStep(6)) {
       setCurrentStep(6);
       return;
     }
-    const ref = onSubmitSuccess?.(formData);
-    if (typeof ref === "string") {
-      setReferenceNumber(ref);
+    setSubmitError("");
+    setSubmitting(true);
+    try {
+      if (onSubmitSuccess) {
+        const ref = await onSubmitSuccess(formData);
+        if (typeof ref === "string") {
+          setReferenceNumber(ref);
+        }
+      } else {
+        const vertical: "Engineering" | "Medical" | "Technical" | "General" =
+          formData.stream.toLowerCase().includes("medical")
+            ? "Medical"
+            : formData.stream.toLowerCase().includes("engineering")
+              ? "Engineering"
+              : formData.technicalCertifications.length > 0
+                ? "Technical"
+                : "General";
+        const exams = [
+          ...formData.engineeringExams,
+          ...formData.medicalExams,
+        ].join(", ");
+        const created = await submitEnquiryToBackend({
+          studentName: formData.studentName.trim(),
+          studentPhone: formData.studentWhatsApp.trim(),
+          applicationType: vertical,
+          selectedCourse:
+            [
+              ...formData.admissionPackages,
+              ...formData.technicalCertifications,
+            ].join(", ") || formData.stream,
+          message: [
+            `Stream: ${formData.stream}`,
+            exams ? `Target Exams: ${exams}` : "",
+            `State: ${formData.domicileState}`,
+            `Address: ${formData.cityAndAddress}`,
+            `10th: ${formData.tenthPercentage}%`,
+            formData.twelfthPercentage
+              ? `12th: ${formData.twelfthPercentage}%`
+              : "",
+            `Target Segment: ${formData.targetSegment}`,
+            `Annual Budget: ${formData.annualFeeBudget}`,
+          ]
+            .filter(Boolean)
+            .join(" | "),
+          source: "PUBLIC_ADMISSION_PROFILING",
+        });
+        setReferenceNumber(created.id);
+      }
+      setSubmitted(true);
+      window.scrollTo({ top: 180, behavior: "smooth" });
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : "Unable to submit admission profile. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitted(true);
-    window.scrollTo({ top: 180, behavior: "smooth" });
   };
 
   const handleReset = () => {
@@ -507,7 +482,7 @@ export default function AdmissionProfilingForm({
         <span className="inline-block text-xs font-bold uppercase tracking-wider px-3.5 py-1 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
           {referenceNumber
             ? `Application Ref: ${referenceNumber}`
-            : "Frontend Preview Confirmation"}
+            : "Profile Submitted"}
         </span>
         <h2 className="mt-4 text-2xl sm:text-3xl font-bold text-[#0B1C39]">
           Student Admission Profile Prepared Successfully!
@@ -517,8 +492,7 @@ export default function AdmissionProfilingForm({
           <strong className="text-[#0B1C39]">{formData.studentName}</strong>.
           Your multi-section admission profile for{" "}
           <strong className="text-[#0B1C39]">{formData.stream}</strong> has been
-          validated in this frontend session. No personal information has been
-          transmitted or stored on any server during this frontend phase.
+          submitted to our counseling backend for review.
         </p>
 
         <div className="mt-8 rounded-2xl bg-[#FAFCFF] border border-slate-200 p-5 text-left grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
@@ -1639,13 +1613,6 @@ export default function AdmissionProfilingForm({
           </section>
         )}
 
-        {/* Reserved Admin-Only Evaluation Section (kept hidden from public visitors) */}
-        <AdminEvaluationSection
-          formData={formData}
-          onChange={updateField}
-          isAdminVisible={false}
-        />
-
         {/* Navigation Footer */}
         <div className="mt-9 pt-6 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-center justify-between gap-4">
           {currentStep > 1 ? (
@@ -1673,13 +1640,23 @@ export default function AdmissionProfilingForm({
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
-            <button
-              type="submit"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-9 py-3.5 rounded-full shadow-lg shadow-[#0D5EF4]/25 transition-all"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Submit Admission Profile</span>
-            </button>
+            <div className="w-full sm:w-auto flex flex-col items-end gap-2">
+              {submitError && (
+                <p className="text-xs font-semibold text-rose-600">
+                  {submitError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-sm font-bold px-9 py-3.5 rounded-full shadow-lg shadow-[#0D5EF4]/25 transition-all"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {submitting ? "Submitting Profile..." : "Submit Admission Profile"}
+                </span>
+              </button>
+            </div>
           )}
         </div>
       </form>

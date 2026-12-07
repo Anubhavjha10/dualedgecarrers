@@ -9,7 +9,12 @@ import AdmissionProfilingForm, {
 import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function StudentApplyPage() {
-  const { studentProfile, submitStudentApplication } = usePlatform();
+  const {
+    studentProfile,
+    applicationServices,
+    submitStudentApplicationToBackend,
+  } = usePlatform();
+  const [selectedServiceId, setSelectedServiceId] = React.useState("");
 
   const prefillData: Partial<AdmissionProfileData> = {
     studentName: studentProfile.fullName,
@@ -33,17 +38,20 @@ export default function StudentApplyPage() {
     stream: studentProfile.stream,
   };
 
-  const handleStudentSubmit = (data: AdmissionProfileData) => {
-    const created = submitStudentApplication({
-      studentName: data.studentName,
+  const handleStudentSubmit = async (data: AdmissionProfileData) => {
+    const targetExams = [...data.engineeringExams, ...data.medicalExams];
+    const ref = await submitStudentApplicationToBackend({
+      applicationServiceId: selectedServiceId || undefined,
+      examSession: targetExams[0],
       stream: data.stream,
-      targetExams: [...data.engineeringExams, ...data.medicalExams],
+      targetExams,
       packages: data.admissionPackages,
       certifications: data.technicalCertifications,
       targetSegment: data.targetSegment,
       annualFeeBudget: data.annualFeeBudget,
+      notes: `10th: ${data.tenthPercentage}% | 12th: ${data.twelfthPercentage || "Appearing"} | Domicile: ${data.domicileState}`,
     });
-    return created.referenceNumber;
+    return ref;
   };
 
   return (
@@ -66,6 +74,28 @@ export default function StudentApplyPage() {
             View Tracked Applications →
           </Link>
         </div>
+
+        {applicationServices.length > 0 && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#5C6B7F] mb-2">
+              Optional Application Service Track
+            </label>
+            <select
+              value={selectedServiceId}
+              onChange={(e) => setSelectedServiceId(e.target.value)}
+              className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-4 py-2.5 text-sm text-[#0B1C39]"
+            >
+              <option value="">
+                General Counseling Intake (Submit as Tracked Inquiry)
+              </option>
+              {applicationServices.map((svc) => (
+                <option key={svc.id} value={svc.id}>
+                  {svc.name} (₹{Number(svc.baseFee).toLocaleString("en-IN")})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <AdmissionProfilingForm
           prefillData={prefillData}

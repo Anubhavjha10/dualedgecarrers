@@ -4,13 +4,13 @@ import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, Lock, Mail, ShieldAlert } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail, ShieldAlert } from "lucide-react";
 import ScrollReveal from "@/components/motion/ScrollReveal";
 import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const { loginWithBackend, loginAsDemoAdminPreview, logout } = usePlatform();
+  const { loginWithBackend, logout } = usePlatform();
   const [submitting, setSubmitting] = useState(false);
 
   const [email, setEmail] = useState("");
@@ -45,11 +45,6 @@ export default function AdminLoginPage() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleOpenDemoPreview = () => {
-    loginAsDemoAdminPreview();
-    router.push("/admin/dashboard");
   };
 
   return (
@@ -141,16 +136,7 @@ export default function AdminLoginPage() {
           </button>
         </form>
 
-        <div className="pt-2 border-t border-slate-100 space-y-3">
-          <button
-            type="button"
-            onClick={handleOpenDemoPreview}
-            className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
-          >
-            <span>Open Demo Admin Preview</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-
+        <div className="pt-2 border-t border-slate-100">
           <div className="text-center">
             <Link
               href="/"

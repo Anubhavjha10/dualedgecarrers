@@ -26,10 +26,10 @@ export default function AdmissionProfilingPage() {
             <div className="mb-8 flex items-center gap-3 rounded-2xl bg-white border border-slate-200 px-5 py-4 text-xs sm:text-sm text-[#5C6B7F] shadow-sm">
               <ShieldCheck className="w-5 h-5 text-[#0D5EF4] shrink-0" />
               <span>
-                <strong className="text-[#0B1C39]">Frontend Evaluation Mode:</strong>{" "}
-                Your entries are validated locally in your browser to preview your
-                complete admission profile. No personal student records are sent
-                or stored externally.
+                <strong className="text-[#0B1C39]">Counseling Intake Connected:</strong>{" "}
+                Your completed profiling details are securely submitted to our
+                counseling backend so an advisor can follow up with a personalized
+                admission plan.
               </span>
             </div>
 

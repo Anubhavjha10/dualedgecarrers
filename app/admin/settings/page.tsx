@@ -9,7 +9,7 @@ export default function AdminSettingsPage() {
   return (
     <AdminShell
       title="Platform Settings & Integration Status"
-      subtitle="Review future backend integration readiness for Firebase Auth, Firestore, and Razorpay."
+      subtitle="Review backend integration status for Spring Security JWT, PostgreSQL, and Razorpay."
     >
       <div className="max-w-3xl space-y-6">
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
@@ -41,8 +41,8 @@ export default function AdminSettingsPage() {
               <dt className="text-[#5C6B7F]">Backend Active</dt>
               <dd className="font-bold text-amber-700">
                 {BackendIntegrationConfig.isBackendConfigured
-                  ? "Configured"
-                  : "Frontend Prototype Mode (Not Connected)"}
+                  ? "Connected (Spring Boot)"
+                  : "Not Connected"}
               </dd>
             </div>
           </dl>

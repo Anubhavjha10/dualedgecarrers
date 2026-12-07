@@ -27,9 +27,9 @@ export default function StudentOrdersPage() {
         <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] px-5 py-4 flex items-start gap-3 text-xs sm:text-sm text-[#0B1C39]">
           <Info className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
           <span>
-            <strong>Razorpay Integration Pending:</strong> Orders placed via
-            Demo Checkout remain in <strong>Pending</strong> state until
-            verified backend Razorpay webhook confirmation is enabled.
+            <strong>Razorpay Verification Active:</strong> Paid orders completed
+            via Checkout are verified against the Spring Boot Razorpay signature
+            endpoint.
           </span>
         </div>
 

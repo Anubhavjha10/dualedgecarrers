@@ -11,7 +11,6 @@ import {
   Info,
   Lock,
   Mail,
-  ShieldCheck,
 } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
 import ScrollReveal from "@/components/motion/ScrollReveal";
@@ -19,7 +18,7 @@ import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { loginWithBackend, loginAsDemoStudent } = usePlatform();
+  const { loginWithBackend } = usePlatform();
   const [submitting, setSubmitting] = useState(false);
 
   const [identifier, setIdentifier] = useState("");
@@ -52,11 +51,6 @@ export default function LoginPage() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleDemoQuickAccess = () => {
-    loginAsDemoStudent();
-    router.push("/student/dashboard");
   };
 
   return (
@@ -179,18 +173,6 @@ export default function LoginPage() {
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
-
-            {/* Quick Demo Preview Action */}
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={handleDemoQuickAccess}
-                className="w-full flex items-center justify-center gap-2 bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-xs sm:text-sm font-bold py-3 rounded-full transition-colors"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Explore Demo Student Dashboard</span>
-              </button>
-            </div>
 
             <div className="mt-6 pt-5 border-t border-slate-100 text-center text-sm text-[#5C6B7F]">
               Don&apos;t have an account?{" "}

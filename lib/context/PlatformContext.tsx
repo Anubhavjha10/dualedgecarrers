@@ -38,22 +38,47 @@ import {
   saveAuthSession,
 } from "@/lib/services/auth-storage";
 import {
+  type AddAcademicRecordPayload,
+  type BackendAcademicRecordResponse,
+  type BackendApplicationServiceResponse,
+  type BackendStudentProfileResponse,
   type BackendUserRole,
+  type UpsertStudentProfilePayload,
+  addAcademicRecordApi,
   createEnquiryApi,
+  createStudentApplicationApi,
+  deleteAcademicRecordApi,
+  getAcademicRecordsApi,
+  getApplicationServicesApi,
+  getApplicationsByStudentApi,
   getCurrentUserApi,
   getEnquiriesApi,
+  getStudentProfileByUserIdApi,
+  getUserNotificationsApi,
+  getUserOrdersApi,
+  getUsersByRoleApi,
   loginApi,
   logoutApi,
   mapAppStatusToBackendEnquiryStatus,
+  mapBackendApplicationToFrontend,
   mapBackendEnquiryToFrontend,
+  mapBackendNotificationToFrontend,
+  mapBackendOrderToFrontend,
+  mapBackendProfileToFrontend,
   mapBackendUserToFrontend,
+  mapCategoryToBackendNotificationType,
   mapFrontendApplicationTypeToEnquiryType,
+  markAllNotificationsReadApi,
+  markNotificationReadApi,
   registerStudentApi,
+  sendNotificationApi,
   updateEnquiryStatusApi,
+  updateUserStatusApi,
+  upsertStudentProfileByUserIdApi,
 } from "@/lib/services/platform-api";
 
 interface PlatformContextValue {
-  // Auth (Spring Security JWT + Refresh Token, with Demo preview fallback)
+  // Auth (Spring Security JWT + Refresh Token)
   currentUser: User | null;
   authHydrated: boolean;
   loginWithBackend: (payload: {
@@ -69,20 +94,21 @@ interface PlatformContextValue {
     password: string;
     interestedStream: StreamType;
   }) => Promise<User>;
-  loginAsDemoStudent: (identifier?: string) => void;
-  signupStudent: (payload: {
-    fullName: string;
-    email: string;
-    mobile: string;
-    whatsapp: string;
-    interestedStream: StreamType;
-  }) => void;
-  loginAsDemoAdminPreview: () => void;
   logout: () => void;
 
-  // Student Profile & Applications
+  // Student Profile, Academic Records & Applications
   studentProfile: StudentProfile;
+  backendStudentProfile: BackendStudentProfileResponse | null;
+  academicRecords: BackendAcademicRecordResponse[];
+  applicationServices: BackendApplicationServiceResponse[];
   updateStudentProfile: (updates: Partial<StudentProfile>) => void;
+  saveStudentProfileToBackend: (
+    payload: UpsertStudentProfilePayload
+  ) => Promise<BackendStudentProfileResponse>;
+  addAcademicRecordToBackend: (
+    payload: AddAcademicRecordPayload
+  ) => Promise<BackendAcademicRecordResponse>;
+  deleteAcademicRecordToBackend: (recordId: string) => Promise<void>;
   students: User[];
   toggleStudentActive: (studentId: string) => void;
   applications: AdmissionApplication[];
@@ -100,6 +126,17 @@ interface PlatformContextValue {
       | "timeline"
     >
   ) => AdmissionApplication;
+  submitStudentApplicationToBackend: (payload: {
+    applicationServiceId?: string;
+    examSession?: string;
+    stream: string;
+    targetExams: string[];
+    packages: string[];
+    certifications: string[];
+    targetSegment: string;
+    annualFeeBudget: string;
+    notes: string;
+  }) => Promise<string>;
   updateApplicationAdmin: (
     id: string,
     updates: {
@@ -150,7 +187,6 @@ interface PlatformContextValue {
   upsertPackage: (pkg: CoursePackage) => void;
   deletePackage: (id: string) => void;
   enrolledCourseIds: string[];
-  enrollDemoCourse: (courseId: string) => void;
 
   // Test Papers, Categories, Question Bank, Series & Results
   testPapers: TestPaper[];
@@ -183,7 +219,6 @@ interface PlatformContextValue {
   orders: Order[];
   coupons: Coupon[];
   upsertCoupon: (coupon: Coupon) => void;
-  createDemoCheckoutOrder: (couponCode?: string) => Order | null;
   recordVerifiedRazorpayOrder: (payload: {
     subtotal: number;
     discountAmount: number;
@@ -196,9 +231,16 @@ interface PlatformContextValue {
   // Notifications & Website Content
   notifications: PlatformNotification[];
   markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => Promise<void>;
   addNotification: (
     n: Omit<PlatformNotification, "id" | "date" | "isRead">
   ) => void;
+  sendNotificationToBackend: (payload: {
+    userId: string;
+    title: string;
+    category: PlatformNotification["category"];
+    message: string;
+  }) => Promise<PlatformNotification>;
   websiteContent: WebsiteContentConfig;
   updateWebsiteContent: (updates: Partial<WebsiteContentConfig>) => void;
 }
@@ -212,6 +254,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [studentProfile, setStudentProfile] = useState<StudentProfile>(
     EMPTY_STUDENT_PROFILE
   );
+  const [backendStudentProfile, setBackendStudentProfile] =
+    useState<BackendStudentProfileResponse | null>(null);
+  const [academicRecords, setAcademicRecords] = useState<
+    BackendAcademicRecordResponse[]
+  >([]);
+  const [applicationServices, setApplicationServices] = useState<
+    BackendApplicationServiceResponse[]
+  >([]);
   const [applications, setApplications] = useState<AdmissionApplication[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -241,97 +291,82 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     DEFAULT_WEBSITE_CONTENT
   );
 
-  // Auth Actions (strictly frontend prototype state — no localStorage passwords)
-  const loginAsDemoStudent = (identifier?: string) => {
-    const matched = identifier
-      ? students.find(
-          (s) =>
-            s.email.toLowerCase() === identifier.toLowerCase() ||
-            s.mobile === identifier
-        )
-      : students[0];
-    const student: User = matched ?? {
-      id: "stu-preview",
-      fullName: "Student Preview",
-      email: identifier?.includes("@")
-        ? identifier
-        : "student-preview@dualedgecareers.local",
-      mobile: identifier && !identifier.includes("@") ? identifier : "",
-      whatsapp: identifier && !identifier.includes("@") ? identifier : "",
-      role: "student",
-      interestedStream: "Engineering",
-      isActive: true,
-      createdAt: new Date().toISOString().split("T")[0],
-    };
-    setCurrentUser(student);
-    setStudentProfile((prev) => ({
-      ...prev,
-      userId: student.id,
-      fullName: student.fullName,
-      email: student.email,
-      mobile: student.mobile,
-      whatsapp: student.whatsapp,
-    }));
-  };
+  const UUID_REGEX =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  // Public signup ALWAYS enforces role: "student"
-  const signupStudent = ({
-    fullName,
-    email,
-    mobile,
-    whatsapp,
-    interestedStream,
-  }: {
-    fullName: string;
-    email: string;
-    mobile: string;
-    whatsapp: string;
-    interestedStream: StreamType;
-  }) => {
-    const newStudent: User = {
-      id: `stu-${Date.now()}`,
-      fullName,
-      email,
-      mobile,
-      whatsapp,
-      role: "student",
-      interestedStream,
-      isActive: true,
-      createdAt: new Date().toISOString().split("T")[0],
-    };
-    setStudents((prev) => [newStudent, ...prev]);
-    setCurrentUser(newStudent);
-    setStudentProfile((prev) => ({
-      ...prev,
-      userId: newStudent.id,
-      fullName,
-      email,
-      mobile,
-      whatsapp,
-      stream:
-        interestedStream === "Engineering"
-          ? "Engineering (PCM)"
-          : interestedStream === "Medical"
-            ? "Medical & Allied (PCB)"
-            : interestedStream === "Both"
-              ? "Both (PCMB)"
-              : "Undecided",
-    }));
-  };
+  const syncUserWorkspace = useCallback(
+    async (user: User) => {
+      if (!UUID_REGEX.test(user.id)) return;
 
-  const loginAsDemoAdminPreview = () => {
-    setCurrentUser({
-      id: "admin-preview",
-      fullName: "Admin Preview Workspace",
-      email: "admin-preview@dualedgecareers.local",
-      mobile: "8287114669",
-      whatsapp: "8287114669",
-      role: "admin",
-      interestedStream: "Engineering",
-      isActive: true,
-      createdAt: "2026-01-01",
-    });
-  };
+      try {
+        const services = await getApplicationServicesApi();
+        setApplicationServices(services.filter((s) => s.isActive));
+      } catch {
+        // Ignore if services endpoint unavailable
+      }
+
+      if (user.role === "admin") {
+        try {
+          const [backendEnquiries, backendStudents] = await Promise.all([
+            getEnquiriesApi(),
+            getUsersByRoleApi("STUDENT"),
+          ]);
+          setInquiries(backendEnquiries.map(mapBackendEnquiryToFrontend));
+          setStudents(
+            backendStudents.map((stu) => mapBackendUserToFrontend(stu))
+          );
+        } catch {
+          // Keep existing fallback data if admin fetch fails
+        }
+        return;
+      }
+
+      try {
+        const notifs = await getUserNotificationsApi(user.id);
+        setNotifications(notifs.map(mapBackendNotificationToFrontend));
+      } catch {
+        // Ignore notification fetch failure
+      }
+
+      try {
+        const backendOrders = await getUserOrdersApi(user.id);
+        if (backendOrders.length > 0) {
+          setOrders((prev) => {
+            const mapped = backendOrders.map((o) =>
+              mapBackendOrderToFrontend(o, user.fullName)
+            );
+            const sessionOnly = prev.filter(
+              (p) => !mapped.some((m) => m.id === p.id)
+            );
+            return [...mapped, ...sessionOnly];
+          });
+        }
+      } catch {
+        // Ignore order fetch failure
+      }
+
+      try {
+        const profile = await getStudentProfileByUserIdApi(user.id);
+        setBackendStudentProfile(profile);
+        setStudentProfile((prev) => mapBackendProfileToFrontend(profile, prev));
+
+        const [records, apps] = await Promise.all([
+          getAcademicRecordsApi(profile.id),
+          getApplicationsByStudentApi(profile.id),
+        ]);
+        setAcademicRecords(records);
+        if (apps.length > 0) {
+          setApplications(
+            apps.map((a) => mapBackendApplicationToFrontend(a, user.fullName))
+          );
+        }
+      } catch {
+        setBackendStudentProfile(null);
+        setAcademicRecords([]);
+      }
+    },
+    []
+  );
 
   const applyAuthenticatedUser = useCallback(
     (user: User, streamOverride?: StreamType) => {
@@ -371,14 +406,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       rememberMe,
     });
     applyAuthenticatedUser(mappedUser);
-    if (mappedUser.role === "admin") {
-      try {
-        const backendList = await getEnquiriesApi();
-        setInquiries(backendList.map(mapBackendEnquiryToFrontend));
-      } catch {
-        // Ignore if enquiries fail to load
-      }
-    }
+    await syncUserWorkspace(mappedUser);
     return { user: mappedUser, backendRole: authRes.user.role };
   };
 
@@ -408,29 +436,74 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         rememberMe: true,
       });
       applyAuthenticatedUser(mappedUser, interestedStream);
+      await syncUserWorkspace(mappedUser);
       return mappedUser;
     };
 
   const logout = () => {
     const refreshToken = getRefreshToken();
     if (refreshToken) {
-      void logoutApi(refreshToken).catch(() => {
-        // Best-effort server token revocation
-      });
+      void logoutApi(refreshToken).catch(() => {});
     }
     clearAuthSession();
     setCurrentUser(null);
-    setStudentProfile(EMPTY_STUDENT_PROFILE);
+    setBackendStudentProfile(null);
+    setAcademicRecords([]);
   };
 
   const updateStudentProfile = (updates: Partial<StudentProfile>) => {
     setStudentProfile((prev) => ({ ...prev, ...updates }));
   };
 
+  const saveStudentProfileToBackend: PlatformContextValue["saveStudentProfileToBackend"] =
+    async (payload) => {
+      const userId = currentUser?.id;
+      if (!userId || !UUID_REGEX.test(userId)) {
+        throw new Error("Please sign in with your account to save your profile.");
+      }
+      const saved = await upsertStudentProfileByUserIdApi(userId, payload);
+      setBackendStudentProfile(saved);
+      setStudentProfile((prev) => mapBackendProfileToFrontend(saved, prev));
+      return saved;
+    };
+
+  const addAcademicRecordToBackend: PlatformContextValue["addAcademicRecordToBackend"] =
+    async (payload) => {
+      if (!backendStudentProfile?.id) {
+        throw new Error(
+          "Please save your personal Student Profile details first before adding academic records."
+        );
+      }
+      const created = await addAcademicRecordApi(backendStudentProfile.id, payload);
+      setAcademicRecords((prev) => [created, ...prev]);
+      return created;
+    };
+
+  const deleteAcademicRecordToBackend: PlatformContextValue["deleteAcademicRecordToBackend"] =
+    async (recordId) => {
+      if (!backendStudentProfile?.id) return;
+      await deleteAcademicRecordApi(backendStudentProfile.id, recordId);
+      setAcademicRecords((prev) => prev.filter((r) => r.id !== recordId));
+    };
+
   const toggleStudentActive = (studentId: string) => {
+    const target = students.find((s) => s.id === studentId);
+    const nextActive = target ? !target.isActive : true;
     setStudents((prev) =>
-      prev.map((s) => (s.id === studentId ? { ...s, isActive: !s.isActive } : s))
+      prev.map((s) => (s.id === studentId ? { ...s, isActive: nextActive } : s))
     );
+    if (UUID_REGEX.test(studentId)) {
+      void updateUserStatusApi(
+        studentId,
+        nextActive ? "ACTIVE" : "INACTIVE"
+      ).catch(() => {
+        setStudents((prev) =>
+          prev.map((s) =>
+            s.id === studentId ? { ...s, isActive: !nextActive } : s
+          )
+        );
+      });
+    }
   };
 
   const submitStudentApplication: PlatformContextValue["submitStudentApplication"] =
@@ -457,6 +530,73 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       };
       setApplications((prev) => [newApp, ...prev]);
       return newApp;
+    };
+
+  const submitStudentApplicationToBackend: PlatformContextValue["submitStudentApplicationToBackend"] =
+    async ({
+      applicationServiceId,
+      examSession,
+      stream,
+      targetExams,
+      packages: selectedPackages,
+      certifications,
+      targetSegment,
+      annualFeeBudget,
+      notes,
+    }) => {
+      if (applicationServiceId && backendStudentProfile?.id) {
+        const createdApp = await createStudentApplicationApi({
+          studentId: backendStudentProfile.id,
+          applicationServiceId,
+          examSession: examSession || targetExams[0] || undefined,
+        });
+        const svcName = applicationServices.find(
+          (s) => s.id === applicationServiceId
+        )?.name;
+        const mappedApp = mapBackendApplicationToFrontend(
+          createdApp,
+          currentUser?.fullName || studentProfile.fullName,
+          svcName
+        );
+        setApplications((prev) => [mappedApp, ...prev]);
+        return mappedApp.referenceNumber;
+      }
+
+      const vertical: "Engineering" | "Medical" | "Technical" | "General" =
+        stream.toLowerCase().includes("medical")
+          ? "Medical"
+          : stream.toLowerCase().includes("engineering")
+            ? "Engineering"
+            : certifications.length > 0
+              ? "Technical"
+              : "General";
+
+      const createdEnquiry = await submitEnquiryToBackend({
+        applicationType: vertical,
+        selectedCourse:
+          [...selectedPackages, ...certifications].join(", ") || stream,
+        message: [
+          `Stream: ${stream}`,
+          targetExams.length ? `Exams: ${targetExams.join(", ")}` : "",
+          `Segment: ${targetSegment}`,
+          `Budget: ${annualFeeBudget}`,
+          notes,
+        ]
+          .filter(Boolean)
+          .join(" | "),
+        source: "STUDENT_ADMISSION_PROFILING",
+      });
+
+      const localApp = submitStudentApplication({
+        studentName: currentUser?.fullName || studentProfile.fullName,
+        stream,
+        targetExams,
+        packages: selectedPackages,
+        certifications,
+        targetSegment,
+        annualFeeBudget,
+      });
+      return createdEnquiry.id || localApp.referenceNumber;
     };
 
   const updateApplicationAdmin: PlatformContextValue["updateApplicationAdmin"] = (
@@ -506,6 +646,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     const hydrateAuth = async () => {
+      try {
+        const services = await getApplicationServicesApi();
+        if (active) setApplicationServices(services.filter((s) => s.isActive));
+      } catch {
+        // Backend offline fallback
+      }
+
       const stored = getStoredAuthSession();
       if (!stored) {
         if (active) setAuthHydrated(true);
@@ -528,12 +675,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         });
         if (active) {
           applyAuthenticatedUser(mapped);
-          if (mapped.role === "admin") {
-            void refreshInquiries();
-          }
+          await syncUserWorkspace(mapped);
         }
       } catch {
-        // Session cleared by api-client if refresh failed; keep offline fallback if network down
+        // Session cleared by api-client if refresh failed
       } finally {
         if (active) setAuthHydrated(true);
       }
@@ -555,7 +700,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       active = false;
       window.removeEventListener(AUTH_CHANGED_EVENT, handleAuthChanged);
     };
-  }, [applyAuthenticatedUser, refreshInquiries]);
+  }, [applyAuthenticatedUser, syncUserWorkspace]);
 
   const addInquiry: PlatformContextValue["addInquiry"] = ({
     applicationType,
@@ -671,12 +816,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     setPackages((prev) => prev.filter((p) => p.id !== id));
   };
 
-  const enrollDemoCourse = (courseId: string) => {
-    setEnrolledCourseIds((prev) =>
-      prev.includes(courseId) ? prev : [...prev, courseId]
-    );
-  };
-
   // Test Papers & Questions
   const addTestCategory = (
     main: "Engineering" | "Medical" | "Other",
@@ -779,52 +918,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const createDemoCheckoutOrder = (couponCode?: string): Order | null => {
-    if (cart.length === 0) return null;
-    const subtotal = cart.reduce((sum, it) => sum + it.price, 0);
-    const matchedCoupon = couponCode
-      ? coupons.find(
-          (c) =>
-            c.code.toUpperCase() === couponCode.trim().toUpperCase() &&
-            c.isActive
-        )
-      : undefined;
-    const discountAmount = matchedCoupon
-      ? Math.round((subtotal * matchedCoupon.discountPercent) / 100)
-      : 0;
-    const totalAmount = Math.max(0, subtotal - discountAmount);
-    const today = new Date().toISOString().split("T")[0];
-    const orderId = `ORD-DEMO-${Math.floor(1000 + Math.random() * 8999)}`;
-
-    // IMPORTANT: Never mark payment as successful without verified backend Razorpay confirmation.
-    const newOrder: Order = {
-      id: orderId,
-      studentId: currentUser?.id ?? studentProfile.userId,
-      studentName: currentUser?.fullName ?? studentProfile.fullName,
-      items: [...cart],
-      subtotal,
-      discountAmount,
-      totalAmount,
-      couponCode: matchedCoupon?.code,
-      status: "Pending",
-      payment: {
-        id: `pay-${Date.now()}`,
-        orderId,
-        gateway: "demo",
-        amount: totalAmount,
-        status: "Pending",
-        verifiedByBackend: false,
-        createdAt: today,
-      },
-      createdAt: today,
-      isDemoOrder: true,
-    };
-
-    setOrders((prev) => [newOrder, ...prev]);
-    setCart([]);
-    return newOrder;
-  };
-
   const recordVerifiedRazorpayOrder: PlatformContextValue["recordVerifiedRazorpayOrder"] =
     ({
       subtotal,
@@ -869,6 +962,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
     );
+    if (currentUser?.id && UUID_REGEX.test(id) && UUID_REGEX.test(currentUser.id)) {
+      void markNotificationReadApi(id, currentUser.id).catch(() => {});
+    }
+  };
+
+  const markAllNotificationsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+      await markAllNotificationsReadApi(currentUser.id);
+    }
   };
 
   const addNotification = (
@@ -883,6 +986,19 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     setNotifications((prev) => [newNotif, ...prev]);
   };
 
+  const sendNotificationToBackend: PlatformContextValue["sendNotificationToBackend"] =
+    async ({ userId, title, category, message }) => {
+      const created = await sendNotificationApi({
+        userId,
+        title,
+        message,
+        notificationType: mapCategoryToBackendNotificationType(category),
+      });
+      const mapped = mapBackendNotificationToFrontend(created);
+      setNotifications((prev) => [mapped, ...prev]);
+      return mapped;
+    };
+
   const updateWebsiteContent = (updates: Partial<WebsiteContentConfig>) => {
     setWebsiteContent((prev) => ({ ...prev, ...updates }));
   };
@@ -894,16 +1010,20 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         authHydrated,
         loginWithBackend,
         signupStudentWithBackend,
-        loginAsDemoStudent,
-        signupStudent,
-        loginAsDemoAdminPreview,
         logout,
         studentProfile,
+        backendStudentProfile,
+        academicRecords,
+        applicationServices,
         updateStudentProfile,
+        saveStudentProfileToBackend,
+        addAcademicRecordToBackend,
+        deleteAcademicRecordToBackend,
         students,
         toggleStudentActive,
         applications,
         submitStudentApplication,
+        submitStudentApplicationToBackend,
         updateApplicationAdmin,
         inquiries,
         addInquiry,
@@ -919,7 +1039,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         upsertPackage,
         deletePackage,
         enrolledCourseIds,
-        enrollDemoCourse,
         testPapers,
         testCategories,
         addTestCategory,
@@ -941,11 +1060,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         orders,
         coupons,
         upsertCoupon,
-        createDemoCheckoutOrder,
         recordVerifiedRazorpayOrder,
         notifications,
         markNotificationRead,
+        markAllNotificationsRead,
         addNotification,
+        sendNotificationToBackend,
         websiteContent,
         updateWebsiteContent,
       }}

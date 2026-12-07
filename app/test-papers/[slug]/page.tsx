@@ -182,7 +182,7 @@ export default function TestPaperDetailPage() {
                       </h4>
                       <p className="text-xs text-amber-900 mt-0.5">
                         Unlock this paper after verified payment via Razorpay
-                        checkout (currently in Demo Checkout preview mode).
+                        checkout.
                       </p>
                     </div>
                   </div>

@@ -46,7 +46,7 @@ export default function StudentCoursesPage() {
                   <div>
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
                       <CheckCircle2 className="w-3 h-3" />
-                      <span>Demo Enrolled</span>
+                      <span>Enrolled</span>
                     </span>
                     <h3 className="mt-1.5 text-sm font-bold text-[#0B1C39]">
                       {c.title}

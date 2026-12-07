@@ -33,7 +33,7 @@ export default function StudentSettingsPage() {
             <div>
               <span className="text-xs text-[#5C6B7F] block">Account Role</span>
               <span className="font-bold text-[#0B1C39] capitalize">
-                {currentUser?.role ?? "student"} (Demo Session)
+                {currentUser ? currentUser.role : "Not Signed In"}
               </span>
             </div>
             <div>

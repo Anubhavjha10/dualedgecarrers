@@ -112,9 +112,7 @@ export function gradeTestSubmission({
 }
 
 /**
- * Future Firebase & Razorpay Integration Contract Placeholders.
- * Kept intentionally unimplemented at this frontend-only stage so backend
- * credentials and server-side verification can be plugged in safely later.
+ * Backend Integration Status for Spring Boot, PostgreSQL, and Razorpay.
  */
 export const BackendIntegrationConfig = {
   authProvider: "spring-security-jwt-refresh" as const,
