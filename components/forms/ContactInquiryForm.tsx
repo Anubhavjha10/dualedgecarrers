@@ -62,7 +62,7 @@ export default function ContactInquiryForm() {
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to submit inquiry to backend. Please try again."
+          : "Unable to submit inquiry right now. Please try again."
       );
     } finally {
       setSubmitting(false);

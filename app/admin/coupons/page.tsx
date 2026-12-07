@@ -31,7 +31,7 @@ export default function AdminCouponsPage() {
   return (
     <AdminShell
       title="Coupons Management"
-      subtitle="Create and toggle discount coupons usable in the Demo Checkout flow."
+      subtitle="Create and toggle promotional discount coupons for student checkout."
     >
       <div className="space-y-6">
         <form

@@ -58,10 +58,11 @@ export default function ForgotPasswordPage() {
                   <CheckCircle2 className="w-8 h-8" />
                 </div>
                 <p className="text-sm text-[#5C6B7F] leading-relaxed">
-                  <strong>Frontend Preview Confirmation:</strong> Once Firebase
-                  Authentication is connected, a password reset link or OTP will
-                  be sent to{" "}
-                  <strong className="text-[#0B1C39]">{identifier}</strong>.
+                  If an account matches{" "}
+                  <strong className="text-[#0B1C39]">{identifier}</strong>,
+                  password reset instructions will be sent to your registered
+                  contact details. For urgent access help, please contact our
+                  student support helpline.
                 </p>
                 <Link
                   href="/login"

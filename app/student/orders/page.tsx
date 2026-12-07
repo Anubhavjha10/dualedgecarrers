@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Info, Receipt } from "lucide-react";
+import { Receipt } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
 import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
@@ -24,15 +24,6 @@ export default function StudentOrdersPage() {
       subtitle="View your checkout history, payment verification statuses, and purchased items."
     >
       <div className="space-y-6">
-        <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] px-5 py-4 flex items-start gap-3 text-xs sm:text-sm text-[#0B1C39]">
-          <Info className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
-          <span>
-            <strong>Razorpay Verification Active:</strong> Paid orders completed
-            via Checkout are verified against the Spring Boot Razorpay signature
-            endpoint.
-          </span>
-        </div>
-
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="p-5 border-b border-slate-100 flex items-center justify-between">
             <h2 className="text-base font-bold text-[#0B1C39] flex items-center gap-2">
@@ -95,8 +86,8 @@ export default function StudentOrdersPage() {
                       </td>
                       <td className="py-4 px-5 text-xs text-[#5C6B7F]">
                         {ord.payment.verifiedByBackend
-                          ? "Backend Verified"
-                          : "Pending Backend Verification"}
+                          ? "Verified"
+                          : "Pending Verification"}
                       </td>
                     </tr>
                   ))}

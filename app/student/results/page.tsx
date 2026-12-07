@@ -131,7 +131,7 @@ export default function StudentResultsPage() {
                           type="button"
                           onClick={() => window.print()}
                           className="inline-flex items-center gap-1 text-xs font-bold text-[#5C6B7F] hover:text-[#0B1C39]"
-                          title="Print / Download Result Report PDF (Future-ready)"
+                          title="Print / Download Result Report PDF"
                         >
                           <Printer className="w-3.5 h-3.5" />
                           <span>PDF</span>

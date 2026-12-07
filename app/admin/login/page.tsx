@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Lock, Mail, ShieldAlert } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import ScrollReveal from "@/components/motion/ScrollReveal";
 import { usePlatform } from "@/lib/context/PlatformContext";
 
@@ -67,14 +67,6 @@ export default function AdminLoginPage() {
           <h1 className="mt-1 text-2xl font-bold text-[#0B1C39]">
             Administrator Sign In
           </h1>
-        </div>
-
-        <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 flex items-start gap-2.5 text-xs text-amber-950">
-          <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          <span>
-            <strong>RBAC Protected:</strong> Admin authentication is verified
-            server-side via Spring Security JWT and role checks (ADMIN / STAFF).
-          </span>
         </div>
 
         {notice && (

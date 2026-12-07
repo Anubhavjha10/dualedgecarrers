@@ -76,7 +76,7 @@ export default function AdminStudentsPage() {
             }
             description={
               students.length === 0
-                ? "Student accounts will appear here once registered or synced from the backend."
+                ? "Student accounts will appear here once registered."
                 : "Try clearing the search query or selecting All Streams."
             }
           />

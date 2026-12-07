@@ -110,7 +110,7 @@ export default function AdminQuestionBankPage() {
               className="inline-flex items-center gap-2 bg-[#EFF7FF] text-[#0D5EF4] text-xs sm:text-sm font-bold px-5 py-2.5 rounded-full"
             >
               <Upload className="w-4 h-4" />
-              <span>Bulk CSV Import (Future-Ready)</span>
+              <span>Bulk CSV Import</span>
             </button>
             <button
               type="button"
@@ -420,7 +420,7 @@ export default function AdminQuestionBankPage() {
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="w-5 h-5 text-[#0D5EF4]" />
                 <h3 className="text-lg font-bold">
-                  Bulk CSV Question Import (Future-Ready)
+                  Bulk CSV Question Import
                 </h3>
               </div>
               <button type="button" onClick={() => setShowCsvModal(false)}>

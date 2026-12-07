@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Award, Clock, Sparkles } from "lucide-react";
+import { Award, Clock } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
 import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
@@ -13,20 +13,10 @@ export default function StudentCertificatesPage() {
 
   return (
     <StudentShell
-      title="Certificates (Future-Ready)"
+      title="Certificates"
       subtitle="Pre-college technical completion records will appear here once module assessments are completed."
     >
       <div className="space-y-6">
-        <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] p-5 flex items-start gap-3 text-xs sm:text-sm text-[#0B1C39]">
-          <Sparkles className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
-          <div>
-            <strong>Future-Ready Module:</strong> Completion records for
-            DualEdge Careers pre-college technical tracks (Python AI, Java,
-            MATLAB, Superlog, and Applied GenAI) will be downloadable here after
-            program verification. No external accreditation is implied unless
-            explicitly documented.
-          </div>
-        </div>
 
         {technicalCourses.length === 0 ? (
           <EmptyState

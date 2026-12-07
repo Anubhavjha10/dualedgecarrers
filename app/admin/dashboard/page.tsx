@@ -7,7 +7,6 @@ import {
   ClipboardList,
   FileQuestion,
   IndianRupee,
-  Info,
   MessageSquare,
   Receipt,
   ShoppingBag,
@@ -101,16 +100,6 @@ export default function AdminDashboardPage() {
       subtitle="Overview of students, admission inquiries, courses, test papers, and orders."
     >
       <div className="space-y-8">
-        {/* Workspace Notice Banner */}
-        <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] px-5 py-3.5 flex items-start gap-3 text-xs sm:text-sm text-[#0B1C39]">
-          <Info className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
-          <span>
-            <strong>Admin Control Center:</strong> Metrics and charts reflect
-            live records and session updates. When a module has no records yet,
-            counts start at 0 until data is added or synced from the backend.
-          </span>
-        </div>
-
         {/* KPI Cards */}
         <StaggerContainer
           staggerDelay={0.07}

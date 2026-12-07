@@ -233,7 +233,7 @@ export default function CheckoutPage() {
       setCheckoutError(
         err instanceof Error
           ? err.message
-          : "Unable to initialize Razorpay order. Ensure Spring Boot backend is running."
+          : "Unable to initialize checkout right now. Please try again shortly."
       );
       setIsProcessing(false);
     }
@@ -249,26 +249,6 @@ export default function CheckoutPage() {
 
       <section className="py-14 md:py-18 bg-[#FAFCFF]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="mb-8 rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] p-5 flex items-start gap-3 text-sm text-[#0B1C39]">
-            <ShieldCheck className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">
-                Razorpay Server-Verified Checkout Connected
-              </p>
-              <p className="text-xs sm:text-sm text-[#5C6B7F] mt-0.5 leading-relaxed">
-                Orders are initialized via{" "}
-                <code className="font-semibold text-[#0B1C39]">
-                  /api/create-order
-                </code>{" "}
-                and unlocked only after HMAC-SHA256 signature verification at{" "}
-                <code className="font-semibold text-[#0B1C39]">
-                  /api/verify-payment
-                </code>
-                .
-              </p>
-            </div>
-          </div>
-
           {createdOrder ? (
             <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-10 text-center max-w-2xl mx-auto shadow-sm">
               <div className="mx-auto w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
@@ -283,7 +263,7 @@ export default function CheckoutPage() {
               <p className="mt-2 text-sm text-[#5C6B7F] leading-relaxed">
                 Your payment of{" "}
                 <strong>₹{createdOrder.totalAmount.toLocaleString("en-IN")}</strong>{" "}
-                has been verified by the backend.
+                has been confirmed.
               </p>
               {createdOrder.payment.razorpayPaymentId && (
                 <div className="mt-4 inline-block text-left rounded-xl bg-[#FAFCFF] border border-slate-200 px-4 py-3 text-xs text-[#5C6B7F] space-y-1">
@@ -441,12 +421,12 @@ export default function CheckoutPage() {
                 <div className="rounded-xl bg-[#FAFCFF] border border-slate-200 p-4 space-y-2 text-xs text-[#5C6B7F]">
                   <div className="flex items-center gap-2 font-bold text-[#0B1C39]">
                     <CreditCard className="w-4 h-4 text-[#0D5EF4]" />
-                    <span>Razorpay Secure Gateway</span>
+                    <span>Secure Online Payment</span>
                   </div>
                   <p>
-                    Clicking Pay initializes a signed Razorpay order ID via the
-                    Spring Boot backend and verifies the payment signature
-                    before unlocking purchased items.
+                    Pay securely via UPI, Cards, NetBanking, or Wallets. Your
+                    enrolled courses and test papers unlock immediately after
+                    payment confirmation.
                   </p>
                 </div>
 

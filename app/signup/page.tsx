@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, Info } from "lucide-react";
+import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
 import ScrollReveal from "@/components/motion/ScrollReveal";
 import { usePlatform } from "@/lib/context/PlatformContext";
@@ -109,15 +109,6 @@ export default function SignupPage() {
               <p className="mt-1 text-xs sm:text-sm text-[#5C6B7F]">
                 Zero Missed Opportunities — Start your structured preparation journey
               </p>
-            </div>
-
-            <div className="mb-5 rounded-xl bg-[#EFF7FF] border border-[#CFE3FF] px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#0B1C39]">
-              <Info className="w-4 h-4 text-[#0D5EF4] shrink-0 mt-0.5" />
-              <span>
-                <strong>Secure Registration:</strong> Your account is created on
-                the Spring Boot backend with BCrypt password hashing and JWT +
-                refresh token authentication.
-              </span>
             </div>
 
             {error && (

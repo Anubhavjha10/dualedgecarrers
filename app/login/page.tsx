@@ -8,7 +8,6 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
-  Info,
   Lock,
   Mail,
 } from "lucide-react";
@@ -46,7 +45,7 @@ export default function LoginPage() {
       setError(
         err instanceof Error
           ? err.message
-          : "Invalid credentials or backend unavailable."
+          : "Invalid email, mobile number, or password."
       );
     } finally {
       setSubmitting(false);
@@ -80,15 +79,6 @@ export default function LoginPage() {
               <p className="mt-1 text-xs sm:text-sm text-[#5C6B7F]">
                 Sign in to continue your DualEdge Careers preparation
               </p>
-            </div>
-
-            {/* JWT Auth Status */}
-            <div className="mb-5 rounded-xl bg-[#EFF7FF] border border-[#CFE3FF] px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#0B1C39]">
-              <Info className="w-4 h-4 text-[#0D5EF4] shrink-0 mt-0.5" />
-              <span>
-                <strong>Spring Security JWT Connected:</strong> Sign in with your
-                registered email or phone number and password.
-              </span>
             </div>
 
             {error && (

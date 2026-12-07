@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Eye, Lock, Receipt, Search, ShieldAlert, X } from "lucide-react";
+import { Eye, Lock, Receipt, Search, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
 import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
@@ -29,18 +29,6 @@ export default function AdminOrdersPage() {
       subtitle="Audit student orders, Razorpay transaction statuses, and refund logs."
     >
       <div className="space-y-6">
-        {/* Strict Audited Payment Guardrail Notice */}
-        <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3 text-xs sm:text-sm text-amber-950">
-          <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-          <div>
-            <strong>Audited Payment Integrity Policy:</strong> Admins cannot
-            manually mark an unverified or pending order as &ldquo;Payment
-            Successful&rdquo; from the frontend UI. Payment status transitions
-            require verified Razorpay webhook signatures and server-side audit
-            logs.
-          </div>
-        </div>
-
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -154,7 +142,7 @@ export default function AdminOrdersPage() {
                 <strong>Gateway:</strong> {selectedOrder.payment.gateway}
               </p>
               <p>
-                <strong>Backend Verified:</strong>{" "}
+                <strong>Payment Verified:</strong>{" "}
                 {selectedOrder.payment.verifiedByBackend ? "Yes" : "No"}
               </p>
               <p>
@@ -165,8 +153,7 @@ export default function AdminOrdersPage() {
             <div className="rounded-xl bg-slate-100 p-3 flex items-center gap-2 text-xs text-[#5C6B7F]">
               <Lock className="w-4 h-4 shrink-0" />
               <span>
-                Manual payment approval disabled without audited Razorpay
-                signature verification.
+                Order status updates automatically upon verified payment confirmation.
               </span>
             </div>
           </div>

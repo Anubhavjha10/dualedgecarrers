@@ -28,8 +28,8 @@ export default function StudentMyTestsPage() {
               <Lock className="w-4 h-4 text-amber-700 shrink-0" />
               <span>
                 You have <strong>{pendingOrders.length}</strong> pending
-                order(s). Paid test papers remain locked until backend Razorpay
-                payment verification is completed.
+                order(s). Paid test papers remain locked until payment
+                verification is completed.
               </span>
             </div>
             <Link
