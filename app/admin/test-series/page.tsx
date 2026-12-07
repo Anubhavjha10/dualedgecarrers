@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Edit3, Plus, X } from "lucide-react";
+import { Edit3, FileCheck2, Plus, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { TestSeriesBundle } from "@/lib/types/platform";
 
@@ -66,6 +67,14 @@ export default function AdminTestSeriesPage() {
           </button>
         </div>
 
+        {testSeries.length === 0 ? (
+          <EmptyState
+            icon={FileCheck2}
+            title="No test series bundles created yet"
+            description="Bundle multiple Engineering or Medical test papers into discounted test series packages."
+            action={{ label: "Create Test Series", onClick: () => openModal() }}
+          />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {testSeries.map((b) => (
             <div
@@ -99,6 +108,7 @@ export default function AdminTestSeriesPage() {
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {editing && (
@@ -172,20 +182,26 @@ export default function AdminTestSeriesPage() {
               className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2 text-sm"
             />
             <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-xl p-3 space-y-1.5 bg-[#FAFCFF]">
-              {testPapers.map((tp) => (
-                <label
-                  key={tp.id}
-                  className="flex items-center gap-2 text-xs cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={editing.testPaperIds.includes(tp.id)}
-                    onChange={() => togglePaper(tp.id)}
-                    className="accent-[#0D5EF4]"
-                  />
-                  <span>{tp.title}</span>
-                </label>
-              ))}
+              {testPapers.length === 0 ? (
+                <p className="text-xs text-[#5C6B7F] py-2 text-center">
+                  No test papers created yet.
+                </p>
+              ) : (
+                testPapers.map((tp) => (
+                  <label
+                    key={tp.id}
+                    className="flex items-center gap-2 text-xs cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={editing.testPaperIds.includes(tp.id)}
+                      onChange={() => togglePaper(tp.id)}
+                      className="accent-[#0D5EF4]"
+                    />
+                    <span>{tp.title}</span>
+                  </label>
+                ))
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <button

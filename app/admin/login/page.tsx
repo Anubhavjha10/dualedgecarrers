@@ -10,18 +10,41 @@ import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const { loginAsDemoAdminPreview } = usePlatform();
+  const { loginWithBackend, loginAsDemoAdminPreview, logout } = usePlatform();
+  const [submitting, setSubmitting] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [notice, setNotice] = useState("");
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setNotice(
-      "Backend Admin Auth (Firebase Custom Claims / RBAC) is not configured in this frontend-only build. Use 'Open Demo Admin Preview' below to inspect the admin workspace UI."
-    );
+    if (!email.trim() || !password.trim()) {
+      setNotice("Please enter your admin email and password.");
+      return;
+    }
+    setNotice("");
+    setSubmitting(true);
+    try {
+      const { backendRole } = await loginWithBackend({
+        identifier: email.trim(),
+        password,
+        rememberMe: true,
+      });
+      if (backendRole !== "ADMIN" && backendRole !== "STAFF") {
+        logout();
+        setNotice("Access denied: this account does not have Admin or Staff role.");
+        return;
+      }
+      router.push("/admin/dashboard");
+    } catch (err) {
+      setNotice(
+        err instanceof Error ? err.message : "Invalid admin credentials."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleOpenDemoPreview = () => {
@@ -54,9 +77,8 @@ export default function AdminLoginPage() {
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 flex items-start gap-2.5 text-xs text-amber-950">
           <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <span>
-            <strong>Security Architecture Notice:</strong> No admin credentials
-            are stored in frontend code. Production admin authentication must be
-            verified server-side via Firebase Auth Custom Claims or backend RBAC.
+            <strong>RBAC Protected:</strong> Admin authentication is verified
+            server-side via Spring Security JWT and role checks (ADMIN / STAFF).
           </span>
         </div>
 
@@ -112,9 +134,10 @@ export default function AdminLoginPage() {
 
           <button
             type="submit"
-            className="w-full bg-[#0B1C39] hover:bg-[#05283B] text-white text-sm font-bold py-3.5 rounded-full transition-colors"
+            disabled={submitting}
+            className="w-full bg-[#0B1C39] hover:bg-[#05283B] disabled:opacity-60 text-white text-sm font-bold py-3.5 rounded-full transition-colors"
           >
-            Verify Admin Credentials (Requires Backend)
+            {submitting ? "Verifying..." : "Sign In to Admin Portal"}
           </button>
         </form>
 

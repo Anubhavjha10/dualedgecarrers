@@ -3,6 +3,7 @@
 import React from "react";
 import { Bell, CheckCheck } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function StudentNotificationsPage() {
@@ -14,7 +15,14 @@ export default function StudentNotificationsPage() {
       subtitle="Admission deadline alerts, counseling schedules, and mock test updates."
     >
       <div className="space-y-4">
-        {notifications.map((n) => (
+        {notifications.length === 0 ? (
+          <EmptyState
+            icon={Bell}
+            title="No notifications yet"
+            description="Admission deadline alerts, counseling schedules, and mock test updates will appear here."
+          />
+        ) : (
+          notifications.map((n) => (
           <div
             key={n.id}
             className={`rounded-2xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
@@ -61,7 +69,8 @@ export default function StudentNotificationsPage() {
               </button>
             )}
           </div>
-        ))}
+        ))
+        )}
       </div>
     </StudentShell>
   );

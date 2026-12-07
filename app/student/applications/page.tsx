@@ -2,8 +2,9 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Circle, FilePlus2, UserCheck } from "lucide-react";
+import { CheckCircle2, Circle, ClipboardList, FilePlus2, UserCheck } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { ApplicationStatus } from "@/lib/types/platform";
 
@@ -50,7 +51,15 @@ export default function StudentApplicationsPage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {applications.length === 0 ? (
+          <EmptyState
+            icon={ClipboardList}
+            title="No admission applications submitted yet"
+            description="Complete your admission profiling form to generate a reference number and track counselor progress."
+            action={{ label: "Apply for Admission", href: "/student/apply" }}
+          />
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Application List */}
           <div className="lg:col-span-5 space-y-3">
             {applications.map((app) => {
@@ -202,6 +211,7 @@ export default function StudentApplicationsPage() {
             </div>
           )}
         </div>
+        )}
       </div>
     </StudentShell>
   );

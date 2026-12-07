@@ -132,24 +132,30 @@ export default function AdminWebsiteContentPage() {
               Featured Homepage Courses
             </h3>
             <div className="space-y-2 max-h-60 overflow-y-auto">
-              {courses.map((c) => (
-                <label
-                  key={c.id}
-                  className="flex items-start gap-2.5 text-xs cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={featuredCourseIds.includes(c.id)}
-                    onChange={() =>
-                      toggleId(featuredCourseIds, setFeaturedCourseIds, c.id)
-                    }
-                    className="mt-0.5 accent-[#0D5EF4]"
-                  />
-                  <span className="font-semibold text-[#0B1C39]">
-                    {c.title}
-                  </span>
-                </label>
-              ))}
+              {courses.length === 0 ? (
+                <p className="text-xs text-[#5C6B7F] py-2">
+                  No courses created yet.
+                </p>
+              ) : (
+                courses.map((c) => (
+                  <label
+                    key={c.id}
+                    className="flex items-start gap-2.5 text-xs cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={featuredCourseIds.includes(c.id)}
+                      onChange={() =>
+                        toggleId(featuredCourseIds, setFeaturedCourseIds, c.id)
+                      }
+                      className="mt-0.5 accent-[#0D5EF4]"
+                    />
+                    <span className="font-semibold text-[#0B1C39]">
+                      {c.title}
+                    </span>
+                  </label>
+                ))
+              )}
             </div>
           </div>
 
@@ -159,24 +165,30 @@ export default function AdminWebsiteContentPage() {
               Featured Homepage Test Papers
             </h3>
             <div className="space-y-2 max-h-60 overflow-y-auto">
-              {testPapers.map((t) => (
-                <label
-                  key={t.id}
-                  className="flex items-start gap-2.5 text-xs cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={featuredTestIds.includes(t.id)}
-                    onChange={() =>
-                      toggleId(featuredTestIds, setFeaturedTestIds, t.id)
-                    }
-                    className="mt-0.5 accent-[#0D5EF4]"
-                  />
-                  <span className="font-semibold text-[#0B1C39]">
-                    {t.title}
-                  </span>
-                </label>
-              ))}
+              {testPapers.length === 0 ? (
+                <p className="text-xs text-[#5C6B7F] py-2">
+                  No test papers created yet.
+                </p>
+              ) : (
+                testPapers.map((t) => (
+                  <label
+                    key={t.id}
+                    className="flex items-start gap-2.5 text-xs cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={featuredTestIds.includes(t.id)}
+                      onChange={() =>
+                        toggleId(featuredTestIds, setFeaturedTestIds, t.id)
+                      }
+                      className="mt-0.5 accent-[#0D5EF4]"
+                    />
+                    <span className="font-semibold text-[#0B1C39]">
+                      {t.title}
+                    </span>
+                  </label>
+                ))
+              )}
             </div>
           </div>
 
@@ -186,24 +198,30 @@ export default function AdminWebsiteContentPage() {
               Featured Packages
             </h3>
             <div className="space-y-2 max-h-60 overflow-y-auto">
-              {packages.map((p) => (
-                <label
-                  key={p.id}
-                  className="flex items-start gap-2.5 text-xs cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={featuredPackageIds.includes(p.id)}
-                    onChange={() =>
-                      toggleId(featuredPackageIds, setFeaturedPackageIds, p.id)
-                    }
-                    className="mt-0.5 accent-[#0D5EF4]"
-                  />
-                  <span className="font-semibold text-[#0B1C39]">
-                    {p.title}
-                  </span>
-                </label>
-              ))}
+              {packages.length === 0 ? (
+                <p className="text-xs text-[#5C6B7F] py-2">
+                  No packages created yet.
+                </p>
+              ) : (
+                packages.map((p) => (
+                  <label
+                    key={p.id}
+                    className="flex items-start gap-2.5 text-xs cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={featuredPackageIds.includes(p.id)}
+                      onChange={() =>
+                        toggleId(featuredPackageIds, setFeaturedPackageIds, p.id)
+                      }
+                      className="mt-0.5 accent-[#0D5EF4]"
+                    />
+                    <span className="font-semibold text-[#0B1C39]">
+                      {p.title}
+                    </span>
+                  </label>
+                ))
+              )}
             </div>
           </div>
         </div>

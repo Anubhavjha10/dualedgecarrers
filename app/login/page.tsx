@@ -19,7 +19,8 @@ import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { loginAsDemoStudent } = usePlatform();
+  const { loginWithBackend, loginAsDemoStudent } = usePlatform();
+  const [submitting, setSubmitting] = useState(false);
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -27,16 +28,30 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!identifier.trim() || !password.trim()) {
       setError("Please enter your email or mobile number and password.");
       return;
     }
     setError("");
-    // Frontend prototype session only — no password is stored in localStorage
-    loginAsDemoStudent(identifier.trim());
-    router.push("/student/dashboard");
+    setSubmitting(true);
+    try {
+      const { backendRole } = await loginWithBackend({
+        identifier: identifier.trim(),
+        password,
+        rememberMe,
+      });
+      router.push(backendRole === "STUDENT" ? "/student/dashboard" : "/admin/dashboard");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Invalid credentials or backend unavailable."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleDemoQuickAccess = () => {
@@ -73,13 +88,12 @@ export default function LoginPage() {
               </p>
             </div>
 
-            {/* Frontend Stage Notice */}
+            {/* JWT Auth Status */}
             <div className="mb-5 rounded-xl bg-[#EFF7FF] border border-[#CFE3FF] px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#0B1C39]">
               <Info className="w-4 h-4 text-[#0D5EF4] shrink-0 mt-0.5" />
               <span>
-                <strong>Frontend Prototype Mode:</strong> Authentication is
-                simulated in temporary state. Firebase Auth integration will be
-                connected in the backend phase.
+                <strong>Spring Security JWT Connected:</strong> Sign in with your
+                registered email or phone number and password.
               </span>
             </div>
 
@@ -158,9 +172,10 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
+                disabled={submitting}
+                className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
               >
-                <span>Login to Student Portal</span>
+                <span>{submitting ? "Signing In..." : "Login to Student Portal"}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>

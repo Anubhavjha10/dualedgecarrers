@@ -2,9 +2,10 @@
 
 import React from "react";
 import Link from "next/link";
-import { Lock, PlayCircle } from "lucide-react";
+import { FileQuestion, Lock, PlayCircle } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
 import TestPaperCard from "@/components/tests/TestPaperCard";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function StudentMyTestsPage() {
@@ -54,11 +55,21 @@ export default function StudentMyTestsPage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {unlockedTests.map((test) => (
-              <TestPaperCard key={test.id} test={test} />
-            ))}
-          </div>
+          {unlockedTests.length === 0 ? (
+            <EmptyState
+              compact
+              icon={FileQuestion}
+              title="No unlocked test papers available yet"
+              description="Free sample mock tests and paid test papers unlocked after checkout will appear here."
+              action={{ label: "Browse Test Papers", href: "/student/test-papers" }}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {unlockedTests.map((test) => (
+                <TestPaperCard key={test.id} test={test} />
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </StudentShell>

@@ -85,7 +85,7 @@ export default function OnlineTestEngine({
 
   // Countdown timer
   useEffect(() => {
-    if (submittedResult) return;
+    if (submittedResult || publicQuestions.length === 0) return;
     const timer = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -96,14 +96,14 @@ export default function OnlineTestEngine({
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [submittedResult]);
+  }, [submittedResult, publicQuestions.length]);
 
   // Auto-submit when timer hits 0
   useEffect(() => {
-    if (secondsLeft === 0 && !submittedResult) {
+    if (secondsLeft === 0 && !submittedResult && publicQuestions.length > 0) {
       handleFinalSubmit();
     }
-  }, [secondsLeft, submittedResult, handleFinalSubmit]);
+  }, [secondsLeft, submittedResult, publicQuestions.length, handleFinalSubmit]);
 
   const currentQuestion = publicQuestions[currentIdx];
 

@@ -4,24 +4,27 @@ import React, { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, MessageCircle, Send } from "lucide-react";
 import { BRAND } from "@/lib/site-data";
+import { usePlatform } from "@/lib/context/PlatformContext";
 
 const INQUIRY_TYPES = [
-  { id: "engineering", label: "Engineering Admissions Inquiry" },
-  { id: "medical", label: "Medical Admissions Inquiry" },
-  { id: "certifications", label: "Technical Certification Inquiry" },
-  { id: "general", label: "General Admission Guidance" },
+  { id: "engineering", label: "Engineering Admissions Inquiry", vertical: "Engineering" as const },
+  { id: "medical", label: "Medical Admissions Inquiry", vertical: "Medical" as const },
+  { id: "certifications", label: "Technical Certification Inquiry", vertical: "Technical" as const },
+  { id: "general", label: "General Admission Guidance", vertical: "General" as const },
 ] as const;
 
 type InquiryId = (typeof INQUIRY_TYPES)[number]["id"];
 
 export default function ContactInquiryForm() {
   const searchParams = useSearchParams();
+  const { submitEnquiryToBackend } = usePlatform();
   const [inquiryType, setInquiryType] = useState<InquiryId>("engineering");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [studentClass, setStudentClass] = useState("Class 12 Appearing");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
@@ -36,14 +39,34 @@ export default function ContactInquiryForm() {
     }
   }, [searchParams]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || phone.replace(/\D/g, "").length < 10) {
       setError("Please enter your full name and a valid 10-digit phone or WhatsApp number.");
       return;
     }
     setError("");
-    setSubmitted(true);
+    setSubmitting(true);
+    try {
+      const selectedMeta = INQUIRY_TYPES.find((t) => t.id === inquiryType);
+      await submitEnquiryToBackend({
+        studentName: name.trim(),
+        studentPhone: phone.trim(),
+        applicationType: selectedMeta?.vertical ?? "General",
+        selectedCourse: selectedMeta?.label ?? "General Admission Guidance",
+        message: `[${studentClass}] ${message.trim() || "Requested counseling callback."}`,
+        source: "CONTACT_FORM",
+      });
+      setSubmitted(true);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to submit inquiry to backend. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (submitted) {
@@ -182,9 +205,10 @@ export default function ContactInquiryForm() {
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <button
           type="submit"
-          className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-8 py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/25 transition-all"
+          disabled={submitting}
+          className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-sm font-bold px-8 py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/25 transition-all"
         >
-          <span>Send Admission Inquiry</span>
+          <span>{submitting ? "Sending Inquiry..." : "Send Admission Inquiry"}</span>
           <Send className="w-4 h-4" />
         </button>
 

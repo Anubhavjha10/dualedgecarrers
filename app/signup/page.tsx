@@ -19,7 +19,8 @@ const STREAM_OPTIONS: StreamType[] = [
 
 export default function SignupPage() {
   const router = useRouter();
-  const { signupStudent } = usePlatform();
+  const { signupStudentWithBackend } = usePlatform();
+  const [submitting, setSubmitting] = useState(false);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -33,7 +34,7 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!fullName.trim() || !email.trim() || mobile.replace(/\D/g, "").length < 10) {
@@ -58,15 +59,26 @@ export default function SignupPage() {
     }
 
     setError("");
-    // Role is strictly enforced as "student" inside signupStudent — never user-selectable
-    signupStudent({
-      fullName: fullName.trim(),
-      email: email.trim(),
-      mobile: mobile.trim(),
-      whatsapp: whatsapp.trim(),
-      interestedStream,
-    });
-    router.push("/student/dashboard");
+    setSubmitting(true);
+    try {
+      await signupStudentWithBackend({
+        fullName: fullName.trim(),
+        email: email.trim(),
+        mobile: mobile.trim(),
+        whatsapp: whatsapp.trim(),
+        password,
+        interestedStream,
+      });
+      router.push("/student/dashboard");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to create account. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -102,10 +114,9 @@ export default function SignupPage() {
             <div className="mb-5 rounded-xl bg-[#EFF7FF] border border-[#CFE3FF] px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#0B1C39]">
               <Info className="w-4 h-4 text-[#0D5EF4] shrink-0 mt-0.5" />
               <span>
-                <strong>Frontend Demo Notice:</strong> Public registration
-                creates a temporary Student session only (Firebase Auth backend
-                will be wired in the next phase; passwords are never stored in
-                browser storage).
+                <strong>Secure Registration:</strong> Your account is created on
+                the Spring Boot backend with BCrypt password hashing and JWT +
+                refresh token authentication.
               </span>
             </div>
 
@@ -257,9 +268,10 @@ export default function SignupPage() {
 
               <button
                 type="submit"
-                className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
+                disabled={submitting}
+                className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
               >
-                <span>Create Student Account</span>
+                <span>{submitting ? "Creating Account..." : "Create Student Account"}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>

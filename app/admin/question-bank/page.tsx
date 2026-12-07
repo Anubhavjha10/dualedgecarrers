@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Edit3, FileSpreadsheet, Plus, Trash2, Upload, X } from "lucide-react";
+import { Edit3, FileSpreadsheet, HelpCircle, Plus, Trash2, Upload, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { TestDifficulty, TestQuestion } from "@/lib/types/platform";
 
@@ -128,6 +129,17 @@ export default function AdminQuestionBankPage() {
           </div>
         )}
 
+        {questions.length === 0 ? (
+          <EmptyState
+            icon={HelpCircle}
+            title="No questions in the Question Bank yet"
+            description="Add MCQ questions manually or use Bulk CSV Import so you can attach them to test papers."
+            action={{
+              label: "Add MCQ Question",
+              onClick: () => setEditing(createEmptyQuestion()),
+            }}
+          />
+        ) : (
         <div className="space-y-4">
           {questions.map((q, idx) => (
             <div
@@ -191,6 +203,7 @@ export default function AdminQuestionBankPage() {
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {/* Question Add/Edit Modal */}

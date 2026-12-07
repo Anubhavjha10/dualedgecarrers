@@ -117,8 +117,8 @@ export function gradeTestSubmission({
  * credentials and server-side verification can be plugged in safely later.
  */
 export const BackendIntegrationConfig = {
-  authProvider: "firebase-auth-pending" as const,
-  databaseProvider: "firestore-pending" as const,
-  paymentGateway: "razorpay-server-verification-pending" as const,
-  isBackendConfigured: false,
+  authProvider: "spring-security-jwt-refresh" as const,
+  databaseProvider: "postgresql-spring-boot" as const,
+  paymentGateway: "razorpay-spring-boot-verified" as const,
+  isBackendConfigured: true,
 };

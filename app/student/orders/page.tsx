@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { Info, Receipt } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { OrderStatus } from "@/lib/types/platform";
 
@@ -46,52 +47,63 @@ export default function StudentOrdersPage() {
             </Link>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-[#FAFCFF] border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-[#5C6B7F]">
-                <tr>
-                  <th className="py-3.5 px-5">Order ID</th>
-                  <th className="py-3.5 px-5">Items</th>
-                  <th className="py-3.5 px-5">Date</th>
-                  <th className="py-3.5 px-5">Amount</th>
-                  <th className="py-3.5 px-5">Order Status</th>
-                  <th className="py-3.5 px-5">Verification</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {orders.map((ord) => (
-                  <tr key={ord.id} className="hover:bg-[#FAFCFF]">
-                    <td className="py-4 px-5 font-bold text-[#0D5EF4] whitespace-nowrap">
-                      {ord.id}
-                    </td>
-                    <td className="py-4 px-5 text-[#0B1C39]">
-                      {ord.items.map((i) => i.title).join(", ")}
-                    </td>
-                    <td className="py-4 px-5 text-[#5C6B7F] whitespace-nowrap">
-                      {ord.createdAt}
-                    </td>
-                    <td className="py-4 px-5 font-extrabold text-[#0B1C39]">
-                      ₹{ord.totalAmount.toLocaleString("en-IN")}
-                    </td>
-                    <td className="py-4 px-5 whitespace-nowrap">
-                      <span
-                        className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                          STATUS_BADGE[ord.status]
-                        }`}
-                      >
-                        {ord.status}
-                      </span>
-                    </td>
-                    <td className="py-4 px-5 text-xs text-[#5C6B7F]">
-                      {ord.payment.verifiedByBackend
-                        ? "Backend Verified"
-                        : "Pending Backend Verification (Demo)"}
-                    </td>
+          {orders.length === 0 ? (
+            <EmptyState
+              compact
+              icon={Receipt}
+              title="No orders placed yet"
+              description="Your course enrollments and test paper purchases will appear here after checkout."
+              action={{ label: "Browse Courses", href: "/courses" }}
+              className="border-0 rounded-none"
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-[#FAFCFF] border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-[#5C6B7F]">
+                  <tr>
+                    <th className="py-3.5 px-5">Order ID</th>
+                    <th className="py-3.5 px-5">Items</th>
+                    <th className="py-3.5 px-5">Date</th>
+                    <th className="py-3.5 px-5">Amount</th>
+                    <th className="py-3.5 px-5">Order Status</th>
+                    <th className="py-3.5 px-5">Verification</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {orders.map((ord) => (
+                    <tr key={ord.id} className="hover:bg-[#FAFCFF]">
+                      <td className="py-4 px-5 font-bold text-[#0D5EF4] whitespace-nowrap">
+                        {ord.id}
+                      </td>
+                      <td className="py-4 px-5 text-[#0B1C39]">
+                        {ord.items.map((i) => i.title).join(", ")}
+                      </td>
+                      <td className="py-4 px-5 text-[#5C6B7F] whitespace-nowrap">
+                        {ord.createdAt}
+                      </td>
+                      <td className="py-4 px-5 font-extrabold text-[#0B1C39]">
+                        ₹{ord.totalAmount.toLocaleString("en-IN")}
+                      </td>
+                      <td className="py-4 px-5 whitespace-nowrap">
+                        <span
+                          className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                            STATUS_BADGE[ord.status]
+                          }`}
+                        >
+                          {ord.status}
+                        </span>
+                      </td>
+                      <td className="py-4 px-5 text-xs text-[#5C6B7F]">
+                        {ord.payment.verifiedByBackend
+                          ? "Backend Verified"
+                          : "Pending Backend Verification"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     </StudentShell>

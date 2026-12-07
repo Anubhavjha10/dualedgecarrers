@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Eye, Search, UserCheck, UserX, X } from "lucide-react";
+import { Eye, Search, UserCheck, Users, UserX, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { User } from "@/lib/types/platform";
 
@@ -65,6 +66,21 @@ export default function AdminStudentsPage() {
           </select>
         </div>
 
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title={
+              students.length === 0
+                ? "No students registered yet"
+                : "No students match your search or filter"
+            }
+            description={
+              students.length === 0
+                ? "Student accounts will appear here once registered or synced from the backend."
+                : "Try clearing the search query or selecting All Streams."
+            }
+          />
+        ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
@@ -142,6 +158,7 @@ export default function AdminStudentsPage() {
             </table>
           </div>
         </div>
+        )}
       </div>
 
       {/* Student Detail Modal */}
@@ -170,11 +187,11 @@ export default function AdminStudentsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
               <div className="rounded-xl bg-[#FAFCFF] border border-slate-200 p-4">
                 <h4 className="font-bold text-[#0B1C39] mb-1">
-                  Academic Profile (Demo)
+                  Academic Profile
                 </h4>
-                <p>Board: {studentProfile.board}</p>
-                <p>10th: {studentProfile.tenthPercentage}</p>
-                <p>Domicile: {studentProfile.domicileState}</p>
+                <p>Board: {studentProfile.board || "—"}</p>
+                <p>10th: {studentProfile.tenthPercentage || "—"}</p>
+                <p>Domicile: {studentProfile.domicileState || "—"}</p>
               </div>
               <div className="rounded-xl bg-[#FAFCFF] border border-slate-200 p-4">
                 <h4 className="font-bold text-[#0B1C39] mb-1">

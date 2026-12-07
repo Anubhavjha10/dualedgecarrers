@@ -74,7 +74,7 @@ export default function AdminShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { logout } = usePlatform();
+  const { currentUser, logout } = usePlatform();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const handleLogout = () => {
@@ -199,7 +199,12 @@ export default function AdminShell({
           <div className="flex items-center gap-3 shrink-0">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-900">
               <ShieldAlert className="w-3.5 h-3.5" />
-              <span>Admin Demo Preview</span>
+              <span>
+                {currentUser &&
+                currentUser.id !== "admin-preview"
+                  ? "Admin Session"
+                  : "Admin Preview"}
+              </span>
             </span>
           </div>
         </header>

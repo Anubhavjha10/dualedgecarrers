@@ -7,22 +7,106 @@ import {
   ArrowRight,
   CheckCircle2,
   CreditCard,
-  Info,
+  Loader2,
+  ShieldCheck,
   ShoppingBag,
   Tag,
   Trash2,
 } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
 import { usePlatform } from "@/lib/context/PlatformContext";
+import {
+  createRazorpayOrderApi,
+  verifyRazorpayPaymentApi,
+} from "@/lib/services/platform-api";
 import type { Order } from "@/lib/types/platform";
 
+interface RazorpaySuccessPayload {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayFailurePayload {
+  error?: {
+    description?: string;
+    reason?: string;
+  };
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (
+    event: "payment.failed",
+    callback: (response: RazorpayFailurePayload) => void
+  ) => void;
+}
+
+interface RazorpayOptions {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill?: {
+    name?: string;
+    email?: string;
+    contact?: string;
+  };
+  theme?: {
+    color?: string;
+  };
+  handler: (response: RazorpaySuccessPayload) => void | Promise<void>;
+  modal?: {
+    ondismiss?: () => void;
+  };
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayOptions) => RazorpayInstance;
+  }
+}
+
+function loadRazorpayCheckoutScript(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(Boolean(window.Razorpay)));
+      existing.addEventListener("error", () => resolve(false));
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export default function CheckoutPage() {
-  const { cart, removeFromCart, coupons, createDemoCheckoutOrder } =
-    usePlatform();
+  const {
+    cart,
+    removeFromCart,
+    coupons,
+    currentUser,
+    studentProfile,
+    recordVerifiedRazorpayOrder,
+  } = usePlatform();
 
   const [couponInput, setCouponInput] = useState("");
   const [appliedCouponCode, setAppliedCouponCode] = useState("");
   const [couponFeedback, setCouponFeedback] = useState("");
+  const [checkoutError, setCheckoutError] = useState("");
+  const [isProcessing, setIsProcessing] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
 
   const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
@@ -42,19 +126,116 @@ export default function CheckoutPage() {
     const match = coupons.find((c) => c.code.toUpperCase() === code && c.isActive);
     if (!match) {
       setAppliedCouponCode("");
-      setCouponFeedback("Invalid or inactive coupon code. Try DUALEDGE10 (Demo).");
+      setCouponFeedback("Invalid or inactive coupon code.");
       return;
     }
     setAppliedCouponCode(match.code);
     setCouponFeedback(
-      `Applied ${match.code}: ${match.discountPercent}% demo discount.`
+      `Applied ${match.code}: ${match.discountPercent}% discount.`
     );
   };
 
-  const handlePlaceDemoOrder = () => {
-    const order = createDemoCheckoutOrder(appliedCouponCode || undefined);
-    if (order) {
-      setCreatedOrder(order);
+  const handleRazorpayCheckout = async () => {
+    if (cart.length === 0 || isProcessing) return;
+    setCheckoutError("");
+
+    const amountInPaise = Math.round(total * 100);
+    if (amountInPaise < 100) {
+      setCheckoutError("Minimum payable amount for Razorpay checkout is ₹1.");
+      return;
+    }
+
+    setIsProcessing(true);
+    try {
+      const scriptLoaded = await loadRazorpayCheckoutScript();
+      if (!scriptLoaded || !window.Razorpay) {
+        throw new Error(
+          "Unable to load Razorpay Checkout SDK. Please check your internet connection."
+        );
+      }
+
+      const orderRes = await createRazorpayOrderApi({
+        amount: amountInPaise,
+        currency: "INR",
+        receipt: `rcpt_${Date.now()}`,
+      });
+
+      const rzp = new window.Razorpay({
+        key: orderRes.key_id,
+        amount: orderRes.amount,
+        currency: orderRes.currency,
+        name: "Dual Edge Careers",
+        description: cart
+          .map((item) => item.title)
+          .join(", ")
+          .slice(0, 200),
+        order_id: orderRes.order_id,
+        prefill: {
+          name: currentUser?.fullName || studentProfile.fullName || undefined,
+          email: currentUser?.email || studentProfile.email || undefined,
+          contact: currentUser?.mobile || studentProfile.mobile || undefined,
+        },
+        theme: {
+          color: "#0D5EF4",
+        },
+        handler: async (paymentResponse) => {
+          try {
+            const verifyRes = await verifyRazorpayPaymentApi({
+              razorpay_order_id: paymentResponse.razorpay_order_id,
+              razorpay_payment_id: paymentResponse.razorpay_payment_id,
+              razorpay_signature: paymentResponse.razorpay_signature,
+              paymentMethod: "RAZORPAY",
+            });
+
+            if (!verifyRes.verified) {
+              throw new Error(
+                verifyRes.message || "Payment signature verification failed."
+              );
+            }
+
+            const order = recordVerifiedRazorpayOrder({
+              subtotal,
+              discountAmount: discount,
+              totalAmount: total,
+              couponCode: appliedCouponCode || undefined,
+              razorpayOrderId: verifyRes.razorpay_order_id,
+              razorpayPaymentId: verifyRes.razorpay_payment_id,
+            });
+            setCreatedOrder(order);
+          } catch (verifyErr) {
+            setCheckoutError(
+              verifyErr instanceof Error
+                ? verifyErr.message
+                : "Payment verification failed on server."
+            );
+          } finally {
+            setIsProcessing(false);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setIsProcessing(false);
+          },
+        },
+      });
+
+      rzp.on("payment.failed", (failure) => {
+        setCheckoutError(
+          failure.error?.description ||
+            failure.error?.reason ||
+            "Payment failed in Razorpay checkout."
+        );
+        setIsProcessing(false);
+      });
+
+      rzp.open();
+    } catch (err) {
+      setCheckoutError(
+        err instanceof Error
+          ? err.message
+          : "Unable to initialize Razorpay order. Ensure Spring Boot backend is running."
+      );
+      setIsProcessing(false);
     }
   };
 
@@ -63,46 +244,59 @@ export default function CheckoutPage() {
       <PageBanner
         title="Checkout"
         breadcrumbLabel="Checkout"
-        subtitle="Review your selected courses, test papers, or bundles (Demo Checkout Flow — Razorpay backend pending)."
+        subtitle="Complete your enrollment or test-paper purchase securely via Razorpay."
       />
 
       <section className="py-14 md:py-18 bg-[#FAFCFF]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          {/* Razorpay & Payment Safety Notice */}
-          <div className="mb-8 rounded-2xl bg-amber-50 border border-amber-200 p-5 flex items-start gap-3 text-sm text-amber-950">
-            <Info className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+          <div className="mb-8 rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] p-5 flex items-start gap-3 text-sm text-[#0B1C39]">
+            <ShieldCheck className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
             <div>
               <p className="font-bold">
-                Demo Checkout Flow — Razorpay Backend Verification Required
+                Razorpay Server-Verified Checkout Connected
               </p>
-              <p className="text-xs sm:text-sm text-amber-900 mt-0.5 leading-relaxed">
-                This frontend is prepared for Razorpay checkout integration.
-                Submitting here creates a <strong>Pending Demo Order</strong>{" "}
-                only — it does not process real payments or mark orders as paid
-                without verified Razorpay webhook confirmation from a secure
-                backend.
+              <p className="text-xs sm:text-sm text-[#5C6B7F] mt-0.5 leading-relaxed">
+                Orders are initialized via{" "}
+                <code className="font-semibold text-[#0B1C39]">
+                  /api/create-order
+                </code>{" "}
+                and unlocked only after HMAC-SHA256 signature verification at{" "}
+                <code className="font-semibold text-[#0B1C39]">
+                  /api/verify-payment
+                </code>
+                .
               </p>
             </div>
           </div>
 
           {createdOrder ? (
             <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-10 text-center max-w-2xl mx-auto shadow-sm">
-              <div className="mx-auto w-16 h-16 rounded-full bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center mb-4">
+              <div className="mx-auto w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
                 <CheckCircle2 className="w-9 h-9" />
               </div>
-              <span className="inline-block text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-amber-100 text-amber-900">
-                Status: {createdOrder.status} (Demo Order)
+              <span className="inline-block text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
+                Status: {createdOrder.status}
               </span>
               <h2 className="mt-3 text-2xl font-bold text-[#0B1C39]">
-                Demo Order Created: {createdOrder.id}
+                Payment Verified: {createdOrder.id}
               </h2>
               <p className="mt-2 text-sm text-[#5C6B7F] leading-relaxed">
-                Your order summary for{" "}
+                Your payment of{" "}
                 <strong>₹{createdOrder.totalAmount.toLocaleString("en-IN")}</strong>{" "}
-                has been recorded as <strong>Pending</strong>. Paid items remain
-                locked until verified payment confirmation is returned by the
-                Razorpay backend.
+                has been verified by the backend.
               </p>
+              {createdOrder.payment.razorpayPaymentId && (
+                <div className="mt-4 inline-block text-left rounded-xl bg-[#FAFCFF] border border-slate-200 px-4 py-3 text-xs text-[#5C6B7F] space-y-1">
+                  <div>
+                    <strong className="text-[#0B1C39]">Razorpay Order ID:</strong>{" "}
+                    {createdOrder.payment.razorpayOrderId}
+                  </div>
+                  <div>
+                    <strong className="text-[#0B1C39]">Razorpay Payment ID:</strong>{" "}
+                    {createdOrder.payment.razorpayPaymentId}
+                  </div>
+                </div>
+              )}
 
               <div className="mt-7 flex flex-wrap justify-center gap-3.5">
                 <Link
@@ -116,7 +310,7 @@ export default function CheckoutPage() {
                   href="/test-papers"
                   className="inline-flex items-center gap-2 bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-sm font-bold px-6 py-3 rounded-full transition-colors"
                 >
-                  <span>Try Free Mock Tests</span>
+                  <span>Access Test Papers</span>
                 </Link>
               </div>
             </div>
@@ -188,7 +382,7 @@ export default function CheckoutPage() {
                 {/* Coupon Code */}
                 <div className="pt-4 border-t border-slate-100">
                   <label className="block text-xs font-bold uppercase tracking-wider text-[#5C6B7F] mb-2">
-                    Apply Coupon Code (Demo codes: DUALEDGE10, EARLYEDGE20)
+                    Apply Coupon Code (Codes: DUALEDGE10, EARLYEDGE20)
                   </label>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
@@ -217,7 +411,7 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Right: Summary & Demo Razorpay Checkout */}
+              {/* Right: Summary & Razorpay Checkout */}
               <aside className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 shadow-sm space-y-5">
                 <h3 className="text-lg font-bold text-[#0B1C39] pb-3 border-b border-slate-100">
                   Order Summary
@@ -247,22 +441,41 @@ export default function CheckoutPage() {
                 <div className="rounded-xl bg-[#FAFCFF] border border-slate-200 p-4 space-y-2 text-xs text-[#5C6B7F]">
                   <div className="flex items-center gap-2 font-bold text-[#0B1C39]">
                     <CreditCard className="w-4 h-4 text-[#0D5EF4]" />
-                    <span>Razorpay Gateway (Architecture Ready)</span>
+                    <span>Razorpay Secure Gateway</span>
                   </div>
                   <p>
-                    In production, clicking checkout initializes a signed
-                    Razorpay order ID via secure backend API and verifies
-                    signature before unlocking paid items.
+                    Clicking Pay initializes a signed Razorpay order ID via the
+                    Spring Boot backend and verifies the payment signature
+                    before unlocking purchased items.
                   </p>
                 </div>
 
+                {checkoutError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2 text-xs font-semibold text-rose-700">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{checkoutError}</span>
+                  </div>
+                )}
+
                 <button
                   type="button"
-                  onClick={handlePlaceDemoOrder}
-                  className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
+                  disabled={isProcessing}
+                  onClick={handleRazorpayCheckout}
+                  className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
                 >
-                  <AlertCircle className="w-4 h-4" />
-                  <span>Create Pending Demo Order</span>
+                  {isProcessing ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Processing Checkout...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="w-4 h-4" />
+                      <span>
+                        Pay ₹{total.toLocaleString("en-IN")} with Razorpay
+                      </span>
+                    </>
+                  )}
                 </button>
               </aside>
             </div>

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Eye, Lock, Search, ShieldAlert, X } from "lucide-react";
+import { Eye, Lock, Receipt, Search, ShieldAlert, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { Order, OrderStatus } from "@/lib/types/platform";
 
@@ -67,6 +68,21 @@ export default function AdminOrdersPage() {
           </select>
         </div>
 
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon={Receipt}
+            title={
+              orders.length === 0
+                ? "No orders recorded yet"
+                : "No orders match your search or status filter"
+            }
+            description={
+              orders.length === 0
+                ? "Student checkout transactions and Razorpay verification logs will appear here."
+                : "Try clearing your search query or selecting All Statuses."
+            }
+          />
+        ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
@@ -116,6 +132,7 @@ export default function AdminOrdersPage() {
             </table>
           </div>
         </div>
+        )}
       </div>
 
       {selectedOrder && (

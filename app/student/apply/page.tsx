@@ -55,8 +55,8 @@ export default function StudentApplyPage() {
         <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-[#0B1C39]">
           <span>
             Fields have been prefilled from{" "}
-            <strong>{studentProfile.fullName}</strong>&apos;s profile. Submitting
-            will generate a tracking reference number in{" "}
+            <strong>{studentProfile.fullName || "your"}</strong> profile.
+            Submitting will generate a tracking reference number in{" "}
             <strong>Admission Applications</strong>.
           </span>
           <Link

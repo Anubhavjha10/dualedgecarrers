@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Edit3, Plus, Trash2, X } from "lucide-react";
+import { Edit3, FileQuestion, Plus, Trash2, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { TestDifficulty, TestPaper } from "@/lib/types/platform";
 
@@ -98,6 +99,14 @@ export default function AdminTestPapersPage() {
           </button>
         </div>
 
+        {testPapers.length === 0 ? (
+          <EmptyState
+            icon={FileQuestion}
+            title="No test papers created yet"
+            description="Create a free diagnostic test or paid mock test paper and attach questions from the Question Bank."
+            action={{ label: "Create Test Paper", onClick: () => openModal() }}
+          />
+        ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
@@ -176,6 +185,7 @@ export default function AdminTestPapersPage() {
             </table>
           </div>
         </div>
+        )}
       </div>
 
       {editing && (
@@ -353,23 +363,30 @@ export default function AdminTestPapersPage() {
                 selected)
               </span>
               <div className="max-h-44 overflow-y-auto space-y-1.5 border border-slate-200 rounded-xl p-3 bg-[#FAFCFF]">
-                {questions.map((q) => (
-                  <label
-                    key={q.id}
-                    className="flex items-start gap-2.5 text-xs cursor-pointer py-1"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={editing.questionIds.includes(q.id)}
-                      onChange={() => toggleQuestionAttachment(q.id)}
-                      className="mt-0.5 accent-[#0D5EF4]"
-                    />
-                    <span>
-                      <strong className="text-[#0D5EF4]">[{q.subject}]</strong>{" "}
-                      {q.questionText}
-                    </span>
-                  </label>
-                ))}
+                {questions.length === 0 ? (
+                  <p className="text-xs text-[#5C6B7F] py-2 text-center">
+                    No questions in the Question Bank yet. Add MCQs under Question
+                    Bank first.
+                  </p>
+                ) : (
+                  questions.map((q) => (
+                    <label
+                      key={q.id}
+                      className="flex items-start gap-2.5 text-xs cursor-pointer py-1"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={editing.questionIds.includes(q.id)}
+                        onChange={() => toggleQuestionAttachment(q.id)}
+                        className="mt-0.5 accent-[#0D5EF4]"
+                      />
+                      <span>
+                        <strong className="text-[#0D5EF4]">[{q.subject}]</strong>{" "}
+                        {q.questionText}
+                      </span>
+                    </label>
+                  ))
+                )}
               </div>
             </div>
 

@@ -19,6 +19,7 @@ import { usePlatform } from "@/lib/context/PlatformContext";
 import CourseCard from "@/components/courses/CourseCard";
 import TestPaperCard from "@/components/tests/TestPaperCard";
 import SectionHeading from "@/components/sections/SectionHeading";
+import EmptyState from "@/components/ui/EmptyState";
 import ScrollReveal from "@/components/motion/ScrollReveal";
 import {
   StaggerContainer,
@@ -152,13 +153,31 @@ export default function HomepagePlatformSections() {
             })}
           </div>
 
-          <StaggerContainer className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-            {displayedCourses.map((course) => (
-              <StaggerItem key={course.id}>
-                <CourseCard course={course} />
-              </StaggerItem>
-            ))}
-          </StaggerContainer>
+          {displayedCourses.length === 0 ? (
+            <div className="mt-10">
+              <EmptyState
+                icon={BookOpen}
+                title={
+                  publishedCourses.length === 0
+                    ? "No courses listed yet"
+                    : "No courses listed in this category yet"
+                }
+                description={
+                  publishedCourses.length === 0
+                    ? "Preparation courses for Engineering, Medical, and Technical tracks will appear here once published."
+                    : "Try switching tabs or check back soon for upcoming batches in this vertical."
+                }
+              />
+            </div>
+          ) : (
+            <StaggerContainer className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+              {displayedCourses.map((course) => (
+                <StaggerItem key={course.id}>
+                  <CourseCard course={course} />
+                </StaggerItem>
+              ))}
+            </StaggerContainer>
+          )}
 
           <ScrollReveal variant="fade" delay={0.15} className="mt-10 text-center">
             <Link
@@ -257,13 +276,22 @@ export default function HomepagePlatformSections() {
                 View All Free &amp; Paid Tests →
               </Link>
             </ScrollReveal>
-            <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {freeMockTests.map((t) => (
-                <StaggerItem key={t.id}>
-                  <TestPaperCard test={t} />
-                </StaggerItem>
-              ))}
-            </StaggerContainer>
+            {freeMockTests.length === 0 ? (
+              <EmptyState
+                compact
+                icon={Sparkles}
+                title="No free sample mock tests available right now"
+                description="Free diagnostic papers will appear here as soon as they are published."
+              />
+            ) : (
+              <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {freeMockTests.map((t) => (
+                  <StaggerItem key={t.id}>
+                    <TestPaperCard test={t} />
+                  </StaggerItem>
+                ))}
+              </StaggerContainer>
+            )}
           </div>
 
           {/* Paid Test Series Sample */}
@@ -273,13 +301,22 @@ export default function HomepagePlatformSections() {
                 Featured Paid Test Series Papers
               </h3>
             </ScrollReveal>
-            <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {paidTestSample.map((t) => (
-                <StaggerItem key={t.id}>
-                  <TestPaperCard test={t} />
-                </StaggerItem>
-              ))}
-            </StaggerContainer>
+            {paidTestSample.length === 0 ? (
+              <EmptyState
+                compact
+                icon={FileQuestion}
+                title="No paid test series papers listed yet"
+                description="Exam-aligned Engineering and Medical mock test series will be listed here soon."
+              />
+            ) : (
+              <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {paidTestSample.map((t) => (
+                  <StaggerItem key={t.id}>
+                    <TestPaperCard test={t} />
+                  </StaggerItem>
+                ))}
+              </StaggerContainer>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-4 pt-2">

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CheckCircle2, Save } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
 import { usePlatform } from "@/lib/context/PlatformContext";
@@ -22,6 +22,10 @@ export default function StudentProfilePage() {
   const { studentProfile, updateStudentProfile } = usePlatform();
   const [form, setForm] = useState(studentProfile);
   const [savedBanner, setSavedBanner] = useState(false);
+
+  useEffect(() => {
+    setForm(studentProfile);
+  }, [studentProfile]);
 
   const toggleExam = (exam: string) => {
     setForm((prev) => ({

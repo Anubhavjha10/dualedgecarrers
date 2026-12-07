@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Edit3, X } from "lucide-react";
+import { Edit3, MessageSquare, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { ApplicationStatus, Inquiry } from "@/lib/types/platform";
 
@@ -80,6 +81,21 @@ export default function AdminInquiriesPage() {
           </span>
         </div>
 
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon={MessageSquare}
+            title={
+              inquiries.length === 0
+                ? "No admission inquiries received yet"
+                : "No inquiries in this vertical"
+            }
+            description={
+              inquiries.length === 0
+                ? "Inquiries submitted from the public Contact Form or Student Portal will appear here."
+                : "Switch the vertical filter to All to view all received inquiries."
+            }
+          />
+        ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
@@ -138,6 +154,7 @@ export default function AdminInquiriesPage() {
             </table>
           </div>
         </div>
+        )}
       </div>
 
       {editing && (

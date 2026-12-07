@@ -6,6 +6,7 @@ import { Layers, Package, Search, ShoppingBag } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
 import SectionHeading from "@/components/sections/SectionHeading";
 import CourseCard from "@/components/courses/CourseCard";
+import EmptyState from "@/components/ui/EmptyState";
 import {
   StaggerContainer,
   StaggerItem,
@@ -148,15 +149,19 @@ export default function CoursesPage() {
           </div>
 
           {filteredCourses.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
-              <Layers className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-              <p className="text-base font-bold text-[#0B1C39]">
-                No courses match your current filter
-              </p>
-              <p className="mt-1 text-sm text-[#5C6B7F]">
-                Try switching categories or clearing your search query.
-              </p>
-            </div>
+            <EmptyState
+              icon={Layers}
+              title={
+                publishedCourses.length === 0
+                  ? "No courses listed yet"
+                  : "No courses match your current filter"
+              }
+              description={
+                publishedCourses.length === 0
+                  ? "Courses for Engineering, Medical, and Technical Certifications will appear here once published."
+                  : "Try switching categories or clearing your search query."
+              }
+            />
           ) : (
             <StaggerContainer
               key={`${selectedCategory}-${selectedSubCategory}`}
@@ -183,59 +188,70 @@ export default function CoursesPage() {
             description="Combine courses, entrance form guidance, and mock test series in curated bundles managed by DualEdge Careers."
           />
 
-          <StaggerContainer className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-7">
-            {publishedPackages.map((pkg) => (
-              <StaggerItem
-                key={pkg.id}
-                className="theme-card rounded-2xl p-7 flex flex-col justify-between bg-gradient-to-br from-white to-[#F7FAFF] h-full"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-4">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
-                      <Package className="w-3.5 h-3.5" />
-                      <span>{pkg.category} Bundle</span>
-                    </span>
-                    <span className="text-xs font-semibold text-[#5C6B7F]">
-                      {pkg.duration}
-                    </span>
+          {publishedPackages.length === 0 ? (
+            <div className="mt-10">
+              <EmptyState
+                compact
+                icon={Package}
+                title="No preparation packages listed yet"
+                description="Integrated course and mock test bundles will be available here once published."
+              />
+            </div>
+          ) : (
+            <StaggerContainer className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-7">
+              {publishedPackages.map((pkg) => (
+                <StaggerItem
+                  key={pkg.id}
+                  className="theme-card rounded-2xl p-7 flex flex-col justify-between bg-gradient-to-br from-white to-[#F7FAFF] h-full"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-4">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
+                        <Package className="w-3.5 h-3.5" />
+                        <span>{pkg.category} Bundle</span>
+                      </span>
+                      <span className="text-xs font-semibold text-[#5C6B7F]">
+                        {pkg.duration}
+                      </span>
+                    </div>
+                    <h3 className="text-xl font-bold text-[#0B1C39]">
+                      {pkg.title}
+                    </h3>
+                    <p className="mt-2.5 text-sm text-[#5C6B7F] leading-relaxed">
+                      {pkg.description}
+                    </p>
                   </div>
-                  <h3 className="text-xl font-bold text-[#0B1C39]">
-                    {pkg.title}
-                  </h3>
-                  <p className="mt-2.5 text-sm text-[#5C6B7F] leading-relaxed">
-                    {pkg.description}
-                  </p>
-                </div>
 
-                <div className="mt-6 pt-5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-baseline gap-2.5">
-                    <span className="text-2xl font-extrabold text-[#0B1C39]">
-                      ₹{pkg.discountedPrice.toLocaleString("en-IN")}
-                    </span>
-                    <span className="text-sm text-slate-400 line-through">
-                      ₹{pkg.originalPrice.toLocaleString("en-IN")}
-                    </span>
+                  <div className="mt-6 pt-5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-baseline gap-2.5">
+                      <span className="text-2xl font-extrabold text-[#0B1C39]">
+                        ₹{pkg.discountedPrice.toLocaleString("en-IN")}
+                      </span>
+                      <span className="text-sm text-slate-400 line-through">
+                        ₹{pkg.originalPrice.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        addToCart({
+                          id: pkg.id,
+                          itemType: "package",
+                          title: pkg.title,
+                          price: pkg.discountedPrice,
+                        });
+                        router.push("/checkout");
+                      }}
+                      className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>Enroll Package</span>
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      addToCart({
-                        id: pkg.id,
-                        itemType: "package",
-                        title: pkg.title,
-                        price: pkg.discountedPrice,
-                      });
-                      router.push("/checkout");
-                    }}
-                    className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    <span>Enroll Package</span>
-                  </button>
-                </div>
-              </StaggerItem>
-            ))}
-          </StaggerContainer>
+                </StaggerItem>
+              ))}
+            </StaggerContainer>
+          )}
         </div>
       </section>
     </>

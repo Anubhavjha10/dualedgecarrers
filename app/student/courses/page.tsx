@@ -2,9 +2,10 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2 } from "lucide-react";
+import { BookOpen, CheckCircle2 } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
 import CourseCard from "@/components/courses/CourseCard";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { CourseMainCategory } from "@/lib/types/platform";
 
@@ -92,11 +93,24 @@ export default function StudentCoursesPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {catalog.map((course) => (
-              <CourseCard key={course.id} course={course} />
-            ))}
-          </div>
+          {catalog.length === 0 ? (
+            <EmptyState
+              compact
+              icon={BookOpen}
+              title={
+                publishedCourses.length === 0
+                  ? "No courses listed yet"
+                  : "No courses available in this category"
+              }
+              description="Published preparation courses will appear here once added."
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {catalog.map((course) => (
+                <CourseCard key={course.id} course={course} />
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </StudentShell>

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Bell, Send } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { PlatformNotification } from "@/lib/types/platform";
 
@@ -90,23 +91,33 @@ export default function AdminNotificationsPage() {
             Published Alerts ({notifications.length})
           </h2>
           <div className="space-y-3">
-            {notifications.map((n) => (
-              <div
-                key={n.id}
-                className="rounded-xl bg-[#FAFCFF] border border-slate-200 p-4 flex items-start gap-3"
-              >
-                <Bell className="w-4 h-4 text-[#0D5EF4] shrink-0 mt-1" />
-                <div>
-                  <div className="text-xs font-bold text-[#0D5EF4]">
-                    {n.category} • {n.date}
+            {notifications.length === 0 ? (
+              <EmptyState
+                compact
+                icon={Bell}
+                title="No alerts published yet"
+                description="Use the form on the left to send an entrance exam or counseling alert to the Student Portal."
+                className="border-0"
+              />
+            ) : (
+              notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className="rounded-xl bg-[#FAFCFF] border border-slate-200 p-4 flex items-start gap-3"
+                >
+                  <Bell className="w-4 h-4 text-[#0D5EF4] shrink-0 mt-1" />
+                  <div>
+                    <div className="text-xs font-bold text-[#0D5EF4]">
+                      {n.category} • {n.date}
+                    </div>
+                    <h3 className="text-sm font-bold text-[#0B1C39]">
+                      {n.title}
+                    </h3>
+                    <p className="text-xs text-[#5C6B7F] mt-0.5">{n.message}</p>
                   </div>
-                  <h3 className="text-sm font-bold text-[#0B1C39]">
-                    {n.title}
-                  </h3>
-                  <p className="text-xs text-[#5C6B7F] mt-0.5">{n.message}</p>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       </div>

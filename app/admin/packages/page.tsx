@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Edit3, PackagePlus, Trash2, X } from "lucide-react";
+import { Edit3, Package, PackagePlus, Trash2, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { CourseMainCategory, CoursePackage } from "@/lib/types/platform";
 
@@ -58,6 +59,14 @@ export default function AdminPackagesPage() {
           </button>
         </div>
 
+        {packages.length === 0 ? (
+          <EmptyState
+            icon={Package}
+            title="No preparation packages created yet"
+            description="Create integrated course and test series bundles to display on the Courses & Packages page."
+            action={{ label: "Add Package", onClick: () => openModal() }}
+          />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {packages.map((pkg) => (
             <div
@@ -115,6 +124,7 @@ export default function AdminPackagesPage() {
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {editing && (

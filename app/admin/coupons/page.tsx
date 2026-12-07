@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Plus, Tag } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function AdminCouponsPage() {
@@ -84,6 +85,14 @@ export default function AdminCouponsPage() {
           </button>
         </form>
 
+        {coupons.length === 0 ? (
+          <EmptyState
+            compact
+            icon={Tag}
+            title="No discount coupons created yet"
+            description="Use the form above to add a promotional coupon code usable at checkout."
+          />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {coupons.map((c) => (
             <div
@@ -119,6 +128,7 @@ export default function AdminCouponsPage() {
             </div>
           ))}
         </div>
+        )}
       </div>
     </AdminShell>
   );

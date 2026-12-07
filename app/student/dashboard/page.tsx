@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   Award,
+  Bell,
   BookOpen,
   CheckCircle2,
   ClipboardList,
@@ -16,6 +17,7 @@ import {
   PlayCircle,
 } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
+import EmptyState from "@/components/ui/EmptyState";
 import {
   StaggerContainer,
   StaggerItem,
@@ -124,11 +126,12 @@ export default function StudentDashboardPage() {
       subtitle="Overview of your DualEdge Careers admissions, courses, test papers, and performance."
     >
       <div className="space-y-8">
-        {/* Demo Notice */}
+        {/* Workspace Notice */}
         <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] px-4 py-3 text-xs sm:text-sm text-[#0B1C39] flex flex-wrap items-center justify-between gap-2">
           <span>
-            <strong>Demo Student Workspace:</strong> Displaying realistic sample
-            data alongside your live session actions (tests, inquiries, orders).
+            <strong>Student Portal:</strong> Track your live admission
+            applications, inquiries, course enrollments, test attempts, and orders
+            here.
           </span>
           <Link
             href="/student/orders"
@@ -212,55 +215,66 @@ export default function StudentDashboardPage() {
             </div>
 
             <div className="mt-4 space-y-4">
-              {applications.slice(0, 2).map((app) => (
-                <div
-                  key={app.id}
-                  className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[#FAFCFF] border border-slate-100"
-                >
-                  <div className="w-9 h-9 rounded-full bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center shrink-0">
-                    <GraduationCap className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-bold text-[#0B1C39]">
-                        Application {app.referenceNumber} ({app.stream})
-                      </p>
-                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
-                        {app.status}
-                      </span>
+              {applications.length === 0 && results.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={ClipboardList}
+                  title="No recent activity yet"
+                  description="Submit an admission profiling application or attempt a mock test to see your activity here."
+                />
+              ) : (
+                <>
+                  {applications.slice(0, 2).map((app) => (
+                    <div
+                      key={app.id}
+                      className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[#FAFCFF] border border-slate-100"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center shrink-0">
+                        <GraduationCap className="w-4 h-4" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-bold text-[#0B1C39]">
+                            Application {app.referenceNumber} ({app.stream})
+                          </p>
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
+                            {app.status}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#5C6B7F]">
+                          Counselor: {app.assignedCounselor} • Updated{" "}
+                          {app.lastUpdated}
+                        </p>
+                      </div>
                     </div>
-                    <p className="mt-1 text-xs text-[#5C6B7F]">
-                      Counselor: {app.assignedCounselor} • Updated{" "}
-                      {app.lastUpdated}
-                    </p>
-                  </div>
-                </div>
-              ))}
+                  ))}
 
-              {results.slice(0, 2).map((res) => (
-                <div
-                  key={res.id}
-                  className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[#FAFCFF] border border-slate-100"
-                >
-                  <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                    <Award className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-bold text-[#0B1C39]">
-                        {res.testTitle}
-                      </p>
-                      <span className="text-xs font-extrabold text-emerald-700">
-                        {res.score} / {res.maxMarks}
-                      </span>
+                  {results.slice(0, 2).map((res) => (
+                    <div
+                      key={res.id}
+                      className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[#FAFCFF] border border-slate-100"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <Award className="w-4 h-4" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-bold text-[#0B1C39]">
+                            {res.testTitle}
+                          </p>
+                          <span className="text-xs font-extrabold text-emerald-700">
+                            {res.score} / {res.maxMarks}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#5C6B7F]">
+                          Accuracy {res.accuracyPercentage}% • Attempted{" "}
+                          {res.submittedAt}
+                        </p>
+                      </div>
                     </div>
-                    <p className="mt-1 text-xs text-[#5C6B7F]">
-                      Accuracy {res.accuracyPercentage}% • Attempted{" "}
-                      {res.submittedAt}
-                    </p>
-                  </div>
-                </div>
-              ))}
+                  ))}
+                </>
+              )}
             </div>
           </div>
 
@@ -277,26 +291,35 @@ export default function StudentDashboardPage() {
               </Link>
             </div>
             <div className="mt-4 space-y-3">
-              {notifications.slice(0, 3).map((n) => (
-                <div
-                  key={n.id}
-                  className="p-3.5 rounded-xl bg-[#FAFCFF] border border-slate-100"
-                >
-                  <div className="flex items-center justify-between text-[11px] font-bold text-[#0D5EF4]">
-                    <span>{n.category}</span>
-                    <span className="text-[#5C6B7F] flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {n.date}
-                    </span>
+              {notifications.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={Bell}
+                  title="No alerts yet"
+                  description="Exam deadlines and counseling updates will appear here."
+                />
+              ) : (
+                notifications.slice(0, 3).map((n) => (
+                  <div
+                    key={n.id}
+                    className="p-3.5 rounded-xl bg-[#FAFCFF] border border-slate-100"
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[#0D5EF4]">
+                      <span>{n.category}</span>
+                      <span className="text-[#5C6B7F] flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {n.date}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm font-bold text-[#0B1C39]">
+                      {n.title}
+                    </p>
+                    <p className="mt-1 text-xs text-[#5C6B7F] line-clamp-2">
+                      {n.message}
+                    </p>
                   </div>
-                  <p className="mt-1 text-sm font-bold text-[#0B1C39]">
-                    {n.title}
-                  </p>
-                  <p className="mt-1 text-xs text-[#5C6B7F] line-clamp-2">
-                    {n.message}
-                  </p>
-                </div>
-              ))}
+                ))
+              )}
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100">
               <Link

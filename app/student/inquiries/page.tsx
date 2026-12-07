@@ -3,11 +3,14 @@
 import React, { useState } from "react";
 import { Eye, MessageSquarePlus, X } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { Inquiry } from "@/lib/types/platform";
 
 export default function StudentInquiriesPage() {
-  const { inquiries, addInquiry } = usePlatform();
+  const { inquiries, submitEnquiryToBackend } = usePlatform();
+  const [submitError, setSubmitError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [selectedInquiry, setSelectedInquiry] = useState<Inquiry | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
@@ -19,16 +22,27 @@ export default function StudentInquiriesPage() {
   );
   const [message, setMessage] = useState("");
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCourse.trim() || !message.trim()) return;
-    addInquiry({
-      applicationType: appType,
-      selectedCourse,
-      message,
-    });
-    setMessage("");
-    setShowCreateModal(false);
+    setSubmitError("");
+    setSubmitting(true);
+    try {
+      await submitEnquiryToBackend({
+        applicationType: appType,
+        selectedCourse,
+        message,
+        source: "STUDENT_PORTAL",
+      });
+      setMessage("");
+      setShowCreateModal(false);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to submit inquiry."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -53,6 +67,17 @@ export default function StudentInquiriesPage() {
         </div>
 
         {/* Desktop Table */}
+        {inquiries.length === 0 ? (
+          <EmptyState
+            icon={MessageSquarePlus}
+            title="No inquiries submitted yet"
+            description="Submit an admission, course, or certification inquiry and our counselors will follow up with you."
+            action={{
+              label: "New Admission Inquiry",
+              onClick: () => setShowCreateModal(true),
+            }}
+          />
+        ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
@@ -110,6 +135,7 @@ export default function StudentInquiriesPage() {
             </table>
           </div>
         </div>
+        )}
       </div>
 
       {/* Inquiry Detail Modal */}
@@ -237,6 +263,12 @@ export default function StudentInquiriesPage() {
               />
             </div>
 
+            {submitError && (
+              <p className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                {submitError}
+              </p>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -247,9 +279,10 @@ export default function StudentInquiriesPage() {
               </button>
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-full bg-[#0D5EF4] text-white text-xs font-bold"
+                disabled={submitting}
+                className="px-6 py-2.5 rounded-full bg-[#0D5EF4] disabled:opacity-60 text-white text-xs font-bold"
               >
-                Submit Inquiry
+                {submitting ? "Submitting..." : "Submit Inquiry"}
               </button>
             </div>
           </form>

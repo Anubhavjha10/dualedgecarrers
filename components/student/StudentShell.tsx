@@ -68,7 +68,7 @@ export default function StudentShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
-  const displayName = currentUser?.fullName || studentProfile.fullName;
+  const displayName = currentUser?.fullName || studentProfile.fullName || "Student";
 
   const handleLogout = () => {
     logout();
@@ -200,7 +200,7 @@ export default function StudentShell({
 
           <div className="flex items-center gap-3 shrink-0">
             <span className="hidden sm:inline-block text-[11px] font-bold px-3 py-1 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
-              Demo Student Preview
+              {currentUser ? "Student Session" : "Guest View"}
             </span>
             <Link
               href="/student/profile"

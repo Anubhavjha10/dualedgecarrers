@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Edit3, X } from "lucide-react";
+import { ClipboardList, Edit3, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type {
   AdmissionApplication,
@@ -55,6 +56,13 @@ export default function AdminApplicationsPage() {
       title="Admission Applications"
       subtitle="Evaluate submitted profiling applications, assign counselors, set Hot/Warm/Nurture priority, and update timeline statuses."
     >
+      {applications.length === 0 ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="No admission applications submitted yet"
+          description="Student admission profiling applications will appear here for counselor review and status updates."
+        />
+      ) : (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
@@ -121,6 +129,7 @@ export default function AdminApplicationsPage() {
           </table>
         </div>
       </div>
+      )}
 
       {editing && (
         <div className="fixed inset-0 z-50 bg-[#05283B]/55 flex items-center justify-center p-4">

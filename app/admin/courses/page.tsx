@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Edit3, Plus, Star, Trash2, X } from "lucide-react";
+import { BookOpen, Edit3, Plus, Star, Trash2, X } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { Course, CourseMainCategory } from "@/lib/types/platform";
 
@@ -99,6 +100,14 @@ export default function AdminCoursesPage() {
           </button>
         </div>
 
+        {courses.length === 0 ? (
+          <EmptyState
+            icon={BookOpen}
+            title="No courses created yet"
+            description="Add your first Engineering, Medical, or Technical course to list it on the public catalog."
+            action={{ label: "Add New Course", onClick: () => openModal() }}
+          />
+        ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
@@ -188,6 +197,7 @@ export default function AdminCoursesPage() {
             </table>
           </div>
         </div>
+        )}
       </div>
 
       {/* Add / Edit Course Modal */}

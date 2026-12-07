@@ -6,6 +6,7 @@ import { Award, Layers, Search, ShoppingBag, Sparkles } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
 import SectionHeading from "@/components/sections/SectionHeading";
 import TestPaperCard from "@/components/tests/TestPaperCard";
+import EmptyState from "@/components/ui/EmptyState";
 import {
   StaggerContainer,
   StaggerItem,
@@ -31,6 +32,8 @@ export default function TestPapersPage() {
   );
 
   const freeTests = publishedTests.filter((t) => t.isFree);
+
+  const publishedBundles = testSeries.filter((b) => b.isPublished);
 
   const subCategoryOptions =
     mainFilter === "All" ? [] : testCategories[mainFilter] || [];
@@ -78,13 +81,22 @@ export default function TestPapersPage() {
             </p>
           </div>
 
-          <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {freeTests.map((test) => (
-              <StaggerItem key={test.id}>
-                <TestPaperCard test={test} />
-              </StaggerItem>
-            ))}
-          </StaggerContainer>
+          {freeTests.length === 0 ? (
+            <EmptyState
+              compact
+              icon={Sparkles}
+              title="No free sample mock tests available right now"
+              description="Free diagnostic sample papers will appear here once published."
+            />
+          ) : (
+            <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {freeTests.map((test) => (
+                <StaggerItem key={test.id}>
+                  <TestPaperCard test={test} />
+                </StaggerItem>
+              ))}
+            </StaggerContainer>
+          )}
         </div>
       </section>
 
@@ -183,12 +195,19 @@ export default function TestPapersPage() {
           </div>
 
           {filteredTests.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
-              <Layers className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-              <p className="text-base font-bold text-[#0B1C39]">
-                No test papers match your filter
-              </p>
-            </div>
+            <EmptyState
+              icon={Layers}
+              title={
+                publishedTests.length === 0
+                  ? "No test papers available right now"
+                  : "No test papers match your filter"
+              }
+              description={
+                publishedTests.length === 0
+                  ? "Previous-year papers and mock tests will appear here once published."
+                  : "Try resetting your category, pricing filter, or search query."
+              }
+            />
           ) : (
             <StaggerContainer
               key={`${mainFilter}-${subFilter}-${pricingFilter}`}
@@ -214,10 +233,18 @@ export default function TestPapersPage() {
             highlight="Test Series"
           />
 
-          <StaggerContainer className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-7">
-            {testSeries
-              .filter((b) => b.isPublished)
-              .map((bundle) => (
+          {publishedBundles.length === 0 ? (
+            <div className="mt-10">
+              <EmptyState
+                compact
+                icon={Award}
+                title="No test series bundles available right now"
+                description="Multi-exam mock test bundles will be listed here once published."
+              />
+            </div>
+          ) : (
+            <StaggerContainer className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-7">
+              {publishedBundles.map((bundle) => (
                 <StaggerItem
                   key={bundle.id}
                   className="theme-card rounded-2xl p-7 flex flex-col justify-between bg-gradient-to-br from-white to-[#F7FAFF] h-full"
@@ -268,7 +295,8 @@ export default function TestPapersPage() {
                   </div>
                 </StaggerItem>
               ))}
-          </StaggerContainer>
+            </StaggerContainer>
+          )}
         </div>
       </section>
     </>

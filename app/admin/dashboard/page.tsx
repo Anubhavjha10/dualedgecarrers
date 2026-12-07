@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import EmptyState from "@/components/ui/EmptyState";
 import {
   StaggerContainer,
   StaggerItem,
@@ -70,7 +71,7 @@ export default function AdminDashboardPage() {
       href: "/admin/tests",
     },
     {
-      label: "Demo / Pending Orders",
+      label: "Total Orders",
       value: orders.length,
       icon: ShoppingBag,
       href: "/admin/orders",
@@ -100,13 +101,13 @@ export default function AdminDashboardPage() {
       subtitle="Overview of students, admission inquiries, courses, test papers, and orders."
     >
       <div className="space-y-8">
-        {/* Demo Data Distinction Banner */}
-        <div className="rounded-2xl bg-amber-50 border border-amber-200 px-5 py-3.5 flex items-start gap-3 text-xs sm:text-sm text-amber-950">
-          <Info className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+        {/* Workspace Notice Banner */}
+        <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] px-5 py-3.5 flex items-start gap-3 text-xs sm:text-sm text-[#0B1C39]">
+          <Info className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
           <span>
-            <strong>Demo Prototype Workspace:</strong> Metrics and charts reflect
-            seeded demo records plus changes made during this session. Verified
-            revenue shows ₹0 until live Razorpay backend webhooks are connected.
+            <strong>Admin Control Center:</strong> Metrics and charts reflect
+            live records and session updates. When a module has no records yet,
+            counts start at 0 until data is added or synced from the backend.
           </span>
         </div>
 
@@ -147,7 +148,7 @@ export default function AdminDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-[#0B1C39]">
-                Student Registrations (Demo Mix)
+                Student Registrations by Stream
               </h2>
               <span className="text-[11px] font-bold text-[#0D5EF4] bg-[#EFF7FF] px-2.5 py-0.5 rounded-full">
                 {students.length} Total
@@ -220,8 +221,8 @@ export default function AdminDashboardPage() {
               <h2 className="text-base font-bold text-[#0B1C39]">
                 Test Papers &amp; Orders Summary
               </h2>
-              <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
-                Demo Snapshot
+              <span className="text-[11px] font-bold text-[#0D5EF4] bg-[#EFF7FF] px-2.5 py-0.5 rounded-full">
+                {testPapers.length} Papers
               </span>
             </div>
             {[
@@ -238,7 +239,7 @@ export default function AdminDashboardPage() {
                 color: "#0D5EF4",
               },
               {
-                label: "Pending Demo Orders",
+                label: "Pending Orders",
                 count: orders.filter((o) => o.status === "Pending").length,
                 total: Math.max(1, orders.length),
                 color: "#F59E0B",
@@ -305,7 +306,7 @@ export default function AdminDashboardPage() {
           <div className="p-5 border-b border-slate-100 flex items-center justify-between">
             <h2 className="text-base font-bold text-[#0B1C39] flex items-center gap-2">
               <Receipt className="w-4 h-4 text-[#0D5EF4]" />
-              <span>Recent Orders (Demo / Pending Verification)</span>
+              <span>Recent Orders</span>
             </h2>
             <Link
               href="/admin/orders"
@@ -314,42 +315,52 @@ export default function AdminDashboardPage() {
               Manage Orders →
             </Link>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-[#FAFCFF] border-b border-slate-200 text-xs font-bold uppercase text-[#5C6B7F]">
-                <tr>
-                  <th className="py-3 px-5">Order ID</th>
-                  <th className="py-3 px-5">Student</th>
-                  <th className="py-3 px-5">Items</th>
-                  <th className="py-3 px-5">Amount</th>
-                  <th className="py-3 px-5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {orders.slice(0, 5).map((ord) => (
-                  <tr key={ord.id}>
-                    <td className="py-3.5 px-5 font-bold text-[#0D5EF4]">
-                      {ord.id}
-                    </td>
-                    <td className="py-3.5 px-5 font-semibold">
-                      {ord.studentName}
-                    </td>
-                    <td className="py-3.5 px-5 text-[#5C6B7F]">
-                      {ord.items.map((i) => i.title).join(", ")}
-                    </td>
-                    <td className="py-3.5 px-5 font-bold">
-                      ₹{ord.totalAmount.toLocaleString("en-IN")}
-                    </td>
-                    <td className="py-3.5 px-5">
-                      <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">
-                        {ord.status}
-                      </span>
-                    </td>
+          {orders.length === 0 ? (
+            <EmptyState
+              compact
+              icon={Receipt}
+              title="No orders recorded yet"
+              description="Student course and test series orders will appear here after checkout."
+              className="border-0 rounded-none"
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-[#FAFCFF] border-b border-slate-200 text-xs font-bold uppercase text-[#5C6B7F]">
+                  <tr>
+                    <th className="py-3 px-5">Order ID</th>
+                    <th className="py-3 px-5">Student</th>
+                    <th className="py-3 px-5">Items</th>
+                    <th className="py-3 px-5">Amount</th>
+                    <th className="py-3 px-5">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {orders.slice(0, 5).map((ord) => (
+                    <tr key={ord.id}>
+                      <td className="py-3.5 px-5 font-bold text-[#0D5EF4]">
+                        {ord.id}
+                      </td>
+                      <td className="py-3.5 px-5 font-semibold">
+                        {ord.studentName}
+                      </td>
+                      <td className="py-3.5 px-5 text-[#5C6B7F]">
+                        {ord.items.map((i) => i.title).join(", ")}
+                      </td>
+                      <td className="py-3.5 px-5 font-bold">
+                        ₹{ord.totalAmount.toLocaleString("en-IN")}
+                      </td>
+                      <td className="py-3.5 px-5">
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">
+                          {ord.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     </AdminShell>

@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
+import { FileQuestion } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
 import TestPaperCard from "@/components/tests/TestPaperCard";
+import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function StudentTestPapersPage() {
@@ -46,11 +48,19 @@ export default function StudentTestPapersPage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {items.map((test) => (
-            <TestPaperCard key={test.id} test={test} />
-          ))}
-        </div>
+        {items.length === 0 ? (
+          <EmptyState
+            icon={FileQuestion}
+            title="No test papers available right now"
+            description="Published Engineering and Medical mock test papers will appear here once available."
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {items.map((test) => (
+              <TestPaperCard key={test.id} test={test} />
+            ))}
+          </div>
+        )}
       </div>
     </StudentShell>
   );
