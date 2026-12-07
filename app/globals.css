@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #0d5ef4;
+  --color-primary-dark: #0a4bd0;
+  --color-navy: #05283b;
+  --color-navy-deep: #041f2f;
+  --color-ink: #0b1c39;
+  --color-slate-body: #5c6b7f;
+  --color-ice: #eff7ff;
+  --font-sans: "Plus Jakarta Sans", "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Roboto", sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #ffffff;
+    color: #0b1c39;
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+}
+
+/* Signature diagonal blue wedge on the right side of navbar */
+.nav-diagonal-wedge {
+  clip-path: polygon(28px 0, 100% 0, 100% 100%, 0 100%);
+}
+
+/* Signature dashed border stat card shadow */
+.stat-dashed-card {
+  border: 1.5px dashed #cfe0f5;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.stat-dashed-card:hover {
+  border-color: #0d5ef4;
+  box-shadow: 0 12px 28px rgba(13, 94, 244, 0.08);
+  transform: translateY(-2px);
+}
+
+/* Subtle section card shadow matching reference UI */
+.theme-card {
+  background: #ffffff;
+  border: 1px solid #edf2f7;
+  box-shadow: 0 8px 28px rgba(11, 28, 57, 0.045);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.theme-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 36px rgba(11, 28, 57, 0.08);
+  border-color: #d6e4ff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sr-reveal="true"] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}

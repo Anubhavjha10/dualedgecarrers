@@ -1,0 +1,215 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import Image from "next/image";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  BarChart3,
+  Bell,
+  BookOpen,
+  ClipboardList,
+  ExternalLink,
+  FileCheck2,
+  FileQuestion,
+  FolderTree,
+  Globe,
+  HelpCircle,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessageSquare,
+  Package,
+  Receipt,
+  Settings,
+  ShieldAlert,
+  Tag,
+  Users,
+  X,
+} from "lucide-react";
+import { usePlatform } from "@/lib/context/PlatformContext";
+import ScrollReveal from "@/components/motion/ScrollReveal";
+
+const ADMIN_NAV = [
+  { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
+  { label: "Students", href: "/admin/students", icon: Users },
+  {
+    label: "Admission Inquiries",
+    href: "/admin/inquiries",
+    icon: MessageSquare,
+  },
+  {
+    label: "Admission Applications",
+    href: "/admin/applications",
+    icon: ClipboardList,
+  },
+  { label: "Courses Management", href: "/admin/courses", icon: BookOpen },
+  {
+    label: "Course Categories",
+    href: "/admin/course-categories",
+    icon: FolderTree,
+  },
+  { label: "Packages Management", href: "/admin/packages", icon: Package },
+  { label: "Test Papers", href: "/admin/tests", icon: FileQuestion },
+  { label: "Test Categories", href: "/admin/test-categories", icon: Layers },
+  { label: "Question Bank", href: "/admin/question-bank", icon: HelpCircle },
+  { label: "Test Series", href: "/admin/test-series", icon: FileCheck2 },
+  { label: "Orders & Payments", href: "/admin/orders", icon: Receipt },
+  { label: "Coupons", href: "/admin/coupons", icon: Tag },
+  { label: "Results & Analytics", href: "/admin/analytics", icon: BarChart3 },
+  { label: "Notifications", href: "/admin/notifications", icon: Bell },
+  { label: "Website Content", href: "/admin/website-content", icon: Globe },
+  { label: "Settings", href: "/admin/settings", icon: Settings },
+];
+
+export default function AdminShell({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { logout } = usePlatform();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const handleLogout = () => {
+    logout();
+    router.push("/admin/login");
+  };
+
+  return (
+    <div className="min-h-screen flex bg-[#F4F7FB] text-[#0B1C39]">
+      {sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-40 bg-[#05283B]/55 lg:hidden"
+        />
+      )}
+
+      {/* Admin Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#041F2F] text-white flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="h-20 px-5 flex items-center justify-between border-b border-white/10 shrink-0">
+          <Link
+            href="/admin/dashboard"
+            className="flex items-center gap-2.5 bg-white rounded-xl px-2.5 py-1.5"
+          >
+            <div className="relative w-9 h-9 shrink-0">
+              <Image
+                src="/DEC-logo.png"
+                alt="DualEdge Careers Logo"
+                fill
+                sizes="36px"
+                className="object-contain"
+              />
+            </div>
+            <div className="leading-tight">
+              <div className="text-sm font-bold text-[#0B1C39]">
+                DualEdge Admin
+              </div>
+              <div className="text-[10px] font-bold text-[#0D5EF4]">
+                Control Center
+              </div>
+            </div>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-300 hover:bg-white/10"
+            aria-label="Close sidebar"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <nav
+          aria-label="Admin Sidebar"
+          className="flex-1 overflow-y-auto px-3 py-4 space-y-1"
+        >
+          {ADMIN_NAV.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setSidebarOpen(false)}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold transition-colors ${
+                  active
+                    ? "bg-[#0D5EF4] text-white shadow"
+                    : "text-slate-300 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="p-4 border-t border-white/10 space-y-2 shrink-0">
+          <Link
+            href="/"
+            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 transition-colors"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>View Public Website</span>
+          </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-xs font-bold text-rose-200 transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Logout</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="h-20 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="lg:hidden p-2 rounded-lg border border-slate-200 text-[#0B1C39]"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold text-[#0B1C39] truncate">
+                {title}
+              </h1>
+              {subtitle && (
+                <p className="text-xs text-[#5C6B7F] truncate">{subtitle}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-900">
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>Admin Demo Preview</span>
+            </span>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          <ScrollReveal variant="fade" duration={0.45} immediate>
+            {children}
+          </ScrollReveal>
+        </main>
+      </div>
+    </div>
+  );
+}
