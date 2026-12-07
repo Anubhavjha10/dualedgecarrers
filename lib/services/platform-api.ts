@@ -783,3 +783,554 @@ export async function updateUserStatusApi(
     body: JSON.stringify({ status }),
   });
 }
+
+import type {
+  Coupon,
+  PublicTestQuestion,
+  TestDifficulty,
+  TestPaper,
+  TestQuestion,
+  TestResult,
+  TestSeriesBundle,
+} from "@/lib/types/platform";
+
+export interface ForgotPasswordResponse {
+  message: string;
+  resetToken: string | null;
+  expiresInSeconds: number;
+}
+
+export async function forgotPasswordApi(
+  identifier: string
+): Promise<ForgotPasswordResponse> {
+  return apiV1Request<ForgotPasswordResponse>("/api/v1/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ identifier }),
+    skipAuth: true,
+    skipRefresh: true,
+  });
+}
+
+export async function resetPasswordApi(payload: {
+  token: string;
+  newPassword: string;
+}): Promise<void> {
+  await apiV1Request<null>("/api/v1/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    skipAuth: true,
+    skipRefresh: true,
+  });
+}
+
+export interface BackendCouponResponse {
+  id: string;
+  code: string;
+  discountPercent: number;
+  description: string | null;
+  active: boolean;
+  expiryDate: string;
+}
+
+export interface BackendCouponValidationResponse {
+  valid: boolean;
+  code: string;
+  discountPercent: number;
+  discountAmount: number;
+  finalTotal: number;
+  message: string;
+}
+
+export function mapBackendCouponToFrontend(c: BackendCouponResponse): Coupon {
+  return {
+    id: c.id,
+    code: c.code,
+    discountPercent: c.discountPercent,
+    description: c.description || `${c.discountPercent}% discount code`,
+    isActive: c.active,
+    expiryDate: c.expiryDate,
+  };
+}
+
+export async function getCouponsApi(): Promise<BackendCouponResponse[]> {
+  return apiV1Request<BackendCouponResponse[]>("/api/v1/coupons", {
+    method: "GET",
+  });
+}
+
+export async function upsertCouponApi(payload: {
+  code: string;
+  discountPercent: number;
+  description?: string;
+  active?: boolean;
+  expiryDate: string;
+}): Promise<BackendCouponResponse> {
+  return apiV1Request<BackendCouponResponse>("/api/v1/coupons", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateCouponStatusApi(
+  id: string,
+  isActive: boolean
+): Promise<BackendCouponResponse> {
+  return apiV1Request<BackendCouponResponse>(`/api/v1/coupons/${id}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ isActive }),
+  });
+}
+
+export async function validateCouponApi(payload: {
+  code: string;
+  subtotal: number;
+}): Promise<BackendCouponValidationResponse> {
+  return apiV1Request<BackendCouponValidationResponse>(
+    "/api/v1/coupons/validate",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      skipAuth: true,
+    }
+  );
+}
+
+export type BackendTestDifficulty = "EASY" | "MODERATE" | "HARD";
+export type BackendTestMainCategory = "ENGINEERING" | "MEDICAL" | "OTHER";
+
+export interface BackendTestQuestionResponse {
+  id: string;
+  subject: string;
+  topic: string;
+  difficulty: BackendTestDifficulty;
+  questionText: string;
+  questionImage?: string | null;
+  options: [string, string, string, string];
+  correctOptionIndex: number;
+  explanation: string | null;
+  marks: number;
+  negativeMarks: number;
+}
+
+export interface BackendPublicTestQuestionResponse {
+  id: string;
+  subject: string;
+  topic: string;
+  difficulty: BackendTestDifficulty;
+  questionText: string;
+  questionImage?: string | null;
+  options: [string, string, string, string];
+  marks: number;
+  negativeMarks: number;
+}
+
+export interface BackendTestPaperResponse {
+  id: string;
+  slug: string;
+  title: string;
+  mainCategory: BackendTestMainCategory;
+  examCategory: string;
+  examYear: string;
+  subject: string;
+  totalQuestions: number;
+  maxMarks: number;
+  durationMinutes: number;
+  difficulty: BackendTestDifficulty;
+  price: number;
+  isFree: boolean;
+  isPublished: boolean;
+  isFeatured: boolean;
+  isArchived: boolean;
+  instructions: string[];
+  questionIds: string[];
+}
+
+export interface BackendTestPaperDetailResponse {
+  paper: BackendTestPaperResponse;
+  questions: BackendPublicTestQuestionResponse[];
+}
+
+export interface BackendTestResultResponse {
+  id: string;
+  attemptId: string;
+  studentId: string | null;
+  testPaperId: string;
+  testTitle: string;
+  examCategory: string;
+  score: number;
+  maxMarks: number;
+  correctCount: number;
+  incorrectCount: number;
+  unansweredCount: number;
+  accuracyPercentage: number;
+  timeTakenSeconds: number;
+  submittedAt: string;
+  evaluations: Array<{
+    questionId: string;
+    questionText: string;
+    subject: string;
+    options: [string, string, string, string];
+    selectedIndex: number | null;
+    correctIndex: number;
+    isCorrect: boolean;
+    isUnanswered: boolean;
+    marksAwarded: number;
+    explanation: string | null;
+  }>;
+}
+
+export interface BackendTestSeriesResponse {
+  id: string;
+  title: string;
+  category: BackendTestMainCategory;
+  description: string | null;
+  testPaperIds: string[];
+  originalPrice: number;
+  discountedPrice: number;
+  isPublished: boolean;
+}
+
+function mapDifficultyFromBackend(d: BackendTestDifficulty): TestDifficulty {
+  switch (d) {
+    case "EASY":
+      return "Easy";
+    case "HARD":
+      return "Hard";
+    default:
+      return "Moderate";
+  }
+}
+
+function mapDifficultyToBackend(d: TestDifficulty): BackendTestDifficulty {
+  switch (d) {
+    case "Easy":
+      return "EASY";
+    case "Hard":
+      return "HARD";
+    default:
+      return "MODERATE";
+  }
+}
+
+function mapMainCatFromBackend(
+  c: BackendTestMainCategory
+): TestPaper["mainCategory"] {
+  switch (c) {
+    case "ENGINEERING":
+      return "Engineering";
+    case "MEDICAL":
+      return "Medical";
+    default:
+      return "Other";
+  }
+}
+
+function mapMainCatToBackend(
+  c: TestPaper["mainCategory"]
+): BackendTestMainCategory {
+  switch (c) {
+    case "Engineering":
+      return "ENGINEERING";
+    case "Medical":
+      return "MEDICAL";
+    default:
+      return "OTHER";
+  }
+}
+
+export function mapBackendQuestionToFrontend(
+  q: BackendTestQuestionResponse
+): TestQuestion {
+  return {
+    id: q.id,
+    subject: q.subject,
+    topic: q.topic,
+    difficulty: mapDifficultyFromBackend(q.difficulty),
+    questionText: q.questionText,
+    questionImage: q.questionImage ?? undefined,
+    options: q.options,
+    correctOptionIndex: q.correctOptionIndex,
+    explanation: q.explanation ?? "",
+    marks: q.marks,
+    negativeMarks: q.negativeMarks,
+  };
+}
+
+export function mapBackendPublicQuestionToFrontend(
+  q: BackendPublicTestQuestionResponse
+): PublicTestQuestion {
+  return {
+    id: q.id,
+    subject: q.subject,
+    topic: q.topic,
+    difficulty: mapDifficultyFromBackend(q.difficulty),
+    questionText: q.questionText,
+    questionImage: q.questionImage ?? undefined,
+    options: q.options,
+    marks: q.marks,
+    negativeMarks: q.negativeMarks,
+  };
+}
+
+export function mapBackendTestPaperToFrontend(
+  p: BackendTestPaperResponse
+): TestPaper {
+  return {
+    id: p.id,
+    slug: p.slug,
+    title: p.title,
+    mainCategory: mapMainCatFromBackend(p.mainCategory),
+    examCategory: p.examCategory,
+    examYear: p.examYear,
+    subject: p.subject,
+    totalQuestions: p.totalQuestions,
+    maxMarks: p.maxMarks,
+    durationMinutes: p.durationMinutes,
+    difficulty: mapDifficultyFromBackend(p.difficulty),
+    price: p.price,
+    isFree: p.isFree,
+    isPublished: p.isPublished,
+    isFeatured: p.isFeatured,
+    isArchived: p.isArchived,
+    instructions: p.instructions ?? [],
+    questionIds: p.questionIds ?? [],
+  };
+}
+
+export function mapBackendTestResultToFrontend(
+  r: BackendTestResultResponse
+): TestResult {
+  return {
+    id: r.id,
+    attemptId: r.attemptId,
+    studentId: r.studentId ?? "guest",
+    testPaperId: r.testPaperId,
+    testTitle: r.testTitle,
+    examCategory: r.examCategory,
+    score: r.score,
+    maxMarks: r.maxMarks,
+    correctCount: r.correctCount,
+    incorrectCount: r.incorrectCount,
+    unansweredCount: r.unansweredCount,
+    accuracyPercentage: r.accuracyPercentage,
+    timeTakenSeconds: r.timeTakenSeconds,
+    submittedAt: r.submittedAt
+      ? r.submittedAt.split("T")[0]
+      : new Date().toISOString().split("T")[0],
+    evaluations: (r.evaluations ?? []).map((e) => ({
+      questionId: e.questionId,
+      questionText: e.questionText,
+      subject: e.subject,
+      options: e.options,
+      selectedIndex: e.selectedIndex,
+      correctIndex: e.correctIndex,
+      isCorrect: e.isCorrect,
+      isUnanswered: e.isUnanswered,
+      marksAwarded: e.marksAwarded,
+      explanation: e.explanation ?? "",
+    })),
+  };
+}
+
+export function mapBackendTestSeriesToFrontend(
+  b: BackendTestSeriesResponse
+): TestSeriesBundle {
+  return {
+    id: b.id,
+    title: b.title,
+    category: b.category === "MEDICAL" ? "Medical" : "Engineering",
+    description: b.description ?? "",
+    testPaperIds: b.testPaperIds ?? [],
+    originalPrice: b.originalPrice,
+    discountedPrice: b.discountedPrice,
+    isPublished: b.isPublished,
+  };
+}
+
+export function toBackendQuestionPayload(q: TestQuestion) {
+  return {
+    subject: q.subject,
+    topic: q.topic,
+    difficulty: mapDifficultyToBackend(q.difficulty),
+    questionText: q.questionText,
+    questionImage: q.questionImage || null,
+    options: q.options,
+    correctOptionIndex: q.correctOptionIndex,
+    explanation: q.explanation,
+    marks: q.marks,
+    negativeMarks: q.negativeMarks,
+  };
+}
+
+export function toBackendTestPaperPayload(t: TestPaper) {
+  return {
+    slug: t.slug,
+    title: t.title,
+    mainCategory: mapMainCatToBackend(t.mainCategory),
+    examCategory: t.examCategory,
+    examYear: t.examYear,
+    subject: t.subject,
+    durationMinutes: t.durationMinutes,
+    difficulty: mapDifficultyToBackend(t.difficulty),
+    price: t.price,
+    isFree: t.isFree,
+    isPublished: t.isPublished,
+    isFeatured: Boolean(t.isFeatured),
+    isArchived: Boolean(t.isArchived),
+    instructions: t.instructions,
+    questionIds: t.questionIds,
+  };
+}
+
+export async function getQuestionsApi(): Promise<BackendTestQuestionResponse[]> {
+  return apiV1Request<BackendTestQuestionResponse[]>("/api/v1/questions", {
+    method: "GET",
+  });
+}
+
+export async function createQuestionApi(
+  q: TestQuestion
+): Promise<BackendTestQuestionResponse> {
+  return apiV1Request<BackendTestQuestionResponse>("/api/v1/questions", {
+    method: "POST",
+    body: JSON.stringify(toBackendQuestionPayload(q)),
+  });
+}
+
+export async function updateQuestionApi(
+  id: string,
+  q: TestQuestion
+): Promise<BackendTestQuestionResponse> {
+  return apiV1Request<BackendTestQuestionResponse>(`/api/v1/questions/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(toBackendQuestionPayload(q)),
+  });
+}
+
+export async function bulkImportQuestionsApi(
+  items: TestQuestion[]
+): Promise<BackendTestQuestionResponse[]> {
+  return apiV1Request<BackendTestQuestionResponse[]>("/api/v1/questions/bulk", {
+    method: "POST",
+    body: JSON.stringify(items.map(toBackendQuestionPayload)),
+  });
+}
+
+export async function deleteQuestionApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/questions/${id}`, { method: "DELETE" });
+}
+
+export async function getTestPapersApi(
+  includeAll = false
+): Promise<BackendTestPaperResponse[]> {
+  return apiV1Request<BackendTestPaperResponse[]>(
+    `/api/v1/tests${includeAll ? "?includeAll=true" : ""}`,
+    { method: "GET", skipAuth: !includeAll }
+  );
+}
+
+export async function getTestPaperDetailApi(
+  slugOrId: string
+): Promise<BackendTestPaperDetailResponse> {
+  return apiV1Request<BackendTestPaperDetailResponse>(
+    `/api/v1/tests/${encodeURIComponent(slugOrId)}`,
+    { method: "GET" }
+  );
+}
+
+export async function createTestPaperApi(
+  t: TestPaper
+): Promise<BackendTestPaperResponse> {
+  return apiV1Request<BackendTestPaperResponse>("/api/v1/tests", {
+    method: "POST",
+    body: JSON.stringify(toBackendTestPaperPayload(t)),
+  });
+}
+
+export async function updateTestPaperApi(
+  id: string,
+  t: TestPaper
+): Promise<BackendTestPaperResponse> {
+  return apiV1Request<BackendTestPaperResponse>(`/api/v1/tests/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(toBackendTestPaperPayload(t)),
+  });
+}
+
+export async function deleteTestPaperApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/tests/${id}`, { method: "DELETE" });
+}
+
+export async function submitTestAttemptApi(
+  testPaperId: string,
+  payload: { answers: Record<string, number | null>; timeTakenSeconds: number }
+): Promise<BackendTestResultResponse> {
+  const sanitizedAnswers: Record<string, number> = {};
+  for (const [qid, val] of Object.entries(payload.answers)) {
+    if (val !== null && val !== undefined) {
+      sanitizedAnswers[qid] = val;
+    }
+  }
+  return apiV1Request<BackendTestResultResponse>(
+    `/api/v1/tests/${testPaperId}/submit`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        answers: sanitizedAnswers,
+        timeTakenSeconds: payload.timeTakenSeconds,
+      }),
+    }
+  );
+}
+
+export async function getMyTestResultsApi(): Promise<
+  BackendTestResultResponse[]
+> {
+  return apiV1Request<BackendTestResultResponse[]>("/api/v1/tests/results/me", {
+    method: "GET",
+  });
+}
+
+export async function getTestSeriesApi(
+  includeAll = false
+): Promise<BackendTestSeriesResponse[]> {
+  return apiV1Request<BackendTestSeriesResponse[]>(
+    `/api/v1/test-series${includeAll ? "?includeAll=true" : ""}`,
+    { method: "GET", skipAuth: !includeAll }
+  );
+}
+
+export async function createTestSeriesApi(
+  b: TestSeriesBundle
+): Promise<BackendTestSeriesResponse> {
+  return apiV1Request<BackendTestSeriesResponse>("/api/v1/test-series", {
+    method: "POST",
+    body: JSON.stringify({
+      title: b.title,
+      category: b.category === "Medical" ? "MEDICAL" : "ENGINEERING",
+      description: b.description,
+      originalPrice: b.originalPrice,
+      discountedPrice: b.discountedPrice,
+      isPublished: b.isPublished,
+      testPaperIds: b.testPaperIds,
+    }),
+  });
+}
+
+export async function updateTestSeriesApi(
+  id: string,
+  b: TestSeriesBundle
+): Promise<BackendTestSeriesResponse> {
+  return apiV1Request<BackendTestSeriesResponse>(`/api/v1/test-series/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      title: b.title,
+      category: b.category === "Medical" ? "MEDICAL" : "ENGINEERING",
+      description: b.description,
+      originalPrice: b.originalPrice,
+      discountedPrice: b.discountedPrice,
+      isPublished: b.isPublished,
+      testPaperIds: b.testPaperIds,
+    }),
+  });
+}

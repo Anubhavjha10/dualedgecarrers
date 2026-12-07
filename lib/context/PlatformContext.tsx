@@ -75,6 +75,28 @@ import {
   updateEnquiryStatusApi,
   updateUserStatusApi,
   upsertStudentProfileByUserIdApi,
+  bulkImportQuestionsApi,
+  createQuestionApi,
+  createTestPaperApi,
+  createTestSeriesApi,
+  deleteQuestionApi,
+  deleteTestPaperApi,
+  getCouponsApi,
+  getMyTestResultsApi,
+  getQuestionsApi,
+  getTestPapersApi,
+  getTestSeriesApi,
+  mapBackendCouponToFrontend,
+  mapBackendQuestionToFrontend,
+  mapBackendTestPaperToFrontend,
+  mapBackendTestResultToFrontend,
+  mapBackendTestSeriesToFrontend,
+  submitTestAttemptApi,
+  updateCouponStatusApi,
+  updateQuestionApi,
+  updateTestPaperApi,
+  updateTestSeriesApi,
+  upsertCouponApi,
 } from "@/lib/services/platform-api";
 
 interface PlatformContextValue {
@@ -208,7 +230,7 @@ interface PlatformContextValue {
     testPaperId: string;
     answers: Record<string, number | null>;
     timeTakenSeconds: number;
-  }) => TestResult | null;
+  }) => Promise<TestResult | null>;
   isTestUnlocked: (testPaper: TestPaper) => boolean;
 
   // Cart, Checkout, Orders & Coupons
@@ -307,18 +329,40 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
       if (user.role === "admin") {
         try {
-          const [backendEnquiries, backendStudents] = await Promise.all([
+          const [
+            backendEnquiries,
+            backendStudents,
+            backendCoupons,
+            backendQuestions,
+            backendPapers,
+            backendSeries,
+          ] = await Promise.all([
             getEnquiriesApi(),
             getUsersByRoleApi("STUDENT"),
+            getCouponsApi(),
+            getQuestionsApi(),
+            getTestPapersApi(true),
+            getTestSeriesApi(true),
           ]);
           setInquiries(backendEnquiries.map(mapBackendEnquiryToFrontend));
           setStudents(
             backendStudents.map((stu) => mapBackendUserToFrontend(stu))
           );
+          setCoupons(backendCoupons.map(mapBackendCouponToFrontend));
+          setQuestions(backendQuestions.map(mapBackendQuestionToFrontend));
+          setTestPapers(backendPapers.map(mapBackendTestPaperToFrontend));
+          setTestSeries(backendSeries.map(mapBackendTestSeriesToFrontend));
         } catch {
           // Keep existing fallback data if admin fetch fails
         }
         return;
+      }
+
+      try {
+        const myResults = await getMyTestResultsApi();
+        setResults(myResults.map(mapBackendTestResultToFrontend));
+      } catch {
+        // Ignore if results unavailable
       }
 
       try {
@@ -647,8 +691,20 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const hydrateAuth = async () => {
       try {
-        const services = await getApplicationServicesApi();
-        if (active) setApplicationServices(services.filter((s) => s.isActive));
+        const [services, pubPapers, pubSeries] = await Promise.all([
+          getApplicationServicesApi().catch(() => []),
+          getTestPapersApi(false).catch(() => null),
+          getTestSeriesApi(false).catch(() => null),
+        ]);
+        if (active) {
+          setApplicationServices(services.filter((s) => s.isActive));
+          if (pubPapers) {
+            setTestPapers(pubPapers.map(mapBackendTestPaperToFrontend));
+          }
+          if (pubSeries) {
+            setTestSeries(pubSeries.map(mapBackendTestSeriesToFrontend));
+          }
+        }
       } catch {
         // Backend offline fallback
       }
@@ -830,46 +886,109 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const upsertTestPaper = (test: TestPaper) => {
+    const isUuid = UUID_REGEX.test(test.id);
     setTestPapers((prev) => {
       const exists = prev.some((t) => t.id === test.id);
       if (exists) return prev.map((t) => (t.id === test.id ? test : t));
       return [test, ...prev];
     });
+    const req = isUuid ? updateTestPaperApi(test.id, test) : createTestPaperApi(test);
+    void req
+      .then((saved) => {
+        const mapped = mapBackendTestPaperToFrontend(saved);
+        setTestPapers((prev) => [
+          mapped,
+          ...prev.filter((t) => t.id !== test.id && t.id !== mapped.id),
+        ]);
+      })
+      .catch(() => {});
   };
 
   const deleteTestPaper = (id: string) => {
     setTestPapers((prev) => prev.filter((t) => t.id !== id));
+    if (UUID_REGEX.test(id)) {
+      void deleteTestPaperApi(id).catch(() => {});
+    }
   };
 
   const upsertQuestion = (q: TestQuestion) => {
+    const isUuid = UUID_REGEX.test(q.id);
     setQuestions((prev) => {
       const exists = prev.some((item) => item.id === q.id);
       if (exists) return prev.map((item) => (item.id === q.id ? q : item));
       return [q, ...prev];
     });
+    const req = isUuid ? updateQuestionApi(q.id, q) : createQuestionApi(q);
+    void req
+      .then((saved) => {
+        const mapped = mapBackendQuestionToFrontend(saved);
+        setQuestions((prev) => [
+          mapped,
+          ...prev.filter((item) => item.id !== q.id && item.id !== mapped.id),
+        ]);
+      })
+      .catch(() => {});
   };
 
   const deleteQuestion = (id: string) => {
     setQuestions((prev) => prev.filter((q) => q.id !== id));
+    if (UUID_REGEX.test(id)) {
+      void deleteQuestionApi(id).catch(() => {});
+    }
   };
 
   const bulkImportQuestions = (newQuestions: TestQuestion[]) => {
     setQuestions((prev) => [...newQuestions, ...prev]);
+    if (newQuestions.length > 0) {
+      void bulkImportQuestionsApi(newQuestions)
+        .then((savedList) => {
+          const mapped = savedList.map(mapBackendQuestionToFrontend);
+          const tempIds = new Set(newQuestions.map((n) => n.id));
+          setQuestions((prev) => [
+            ...mapped,
+            ...prev.filter((q) => !tempIds.has(q.id)),
+          ]);
+        })
+        .catch(() => {});
+    }
   };
 
   const upsertTestSeries = (bundle: TestSeriesBundle) => {
+    const isUuid = UUID_REGEX.test(bundle.id);
     setTestSeries((prev) => {
       const exists = prev.some((b) => b.id === bundle.id);
       if (exists) return prev.map((b) => (b.id === bundle.id ? bundle : b));
       return [bundle, ...prev];
     });
+    const req = isUuid
+      ? updateTestSeriesApi(bundle.id, bundle)
+      : createTestSeriesApi(bundle);
+    void req
+      .then((saved) => {
+        const mapped = mapBackendTestSeriesToFrontend(saved);
+        setTestSeries((prev) => [
+          mapped,
+          ...prev.filter((b) => b.id !== bundle.id && b.id !== mapped.id),
+        ]);
+      })
+      .catch(() => {});
   };
 
-  const submitTestAttempt: PlatformContextValue["submitTestAttempt"] = ({
+  const submitTestAttempt: PlatformContextValue["submitTestAttempt"] = async ({
     testPaperId,
     answers,
     timeTakenSeconds,
   }) => {
+    if (UUID_REGEX.test(testPaperId)) {
+      const serverRes = await submitTestAttemptApi(testPaperId, {
+        answers,
+        timeTakenSeconds,
+      });
+      const mapped = mapBackendTestResultToFrontend(serverRes);
+      setResults((prev) => [mapped, ...prev]);
+      return mapped;
+    }
+
     const paper = testPapers.find((t) => t.id === testPaperId);
     if (!paper) return null;
     const paperQuestions = paper.questionIds
@@ -911,11 +1030,38 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const clearCart = () => setCart([]);
 
   const upsertCoupon = (coupon: Coupon) => {
+    const existing = coupons.find((c) => c.id === coupon.id);
     setCoupons((prev) => {
       const exists = prev.some((c) => c.id === coupon.id);
       if (exists) return prev.map((c) => (c.id === coupon.id ? coupon : c));
       return [coupon, ...prev];
     });
+
+    if (existing && UUID_REGEX.test(coupon.id) && existing.isActive !== coupon.isActive) {
+      void updateCouponStatusApi(coupon.id, coupon.isActive)
+        .then((saved) => {
+          const mapped = mapBackendCouponToFrontend(saved);
+          setCoupons((prev) => prev.map((c) => (c.id === mapped.id ? mapped : c)));
+        })
+        .catch(() => {});
+      return;
+    }
+
+    void upsertCouponApi({
+      code: coupon.code,
+      discountPercent: coupon.discountPercent,
+      description: coupon.description,
+      active: coupon.isActive,
+      expiryDate: coupon.expiryDate,
+    })
+      .then((saved) => {
+        const mapped = mapBackendCouponToFrontend(saved);
+        setCoupons((prev) => [
+          mapped,
+          ...prev.filter((c) => c.id !== coupon.id && c.id !== mapped.id),
+        ]);
+      })
+      .catch(() => {});
   };
 
   const recordVerifiedRazorpayOrder: PlatformContextValue["recordVerifiedRazorpayOrder"] =
