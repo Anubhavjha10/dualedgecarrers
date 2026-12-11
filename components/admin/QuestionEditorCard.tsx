@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Loader2, Plus, Save, X } from "lucide-react";
+import { Check, Loader2, Lock, Plus, Save, X } from "lucide-react";
 import type { TestDifficulty, TestQuestion } from "@/lib/types/platform";
 
 export function createBlankQuestion(defaultSubject = "Physics"): TestQuestion {
@@ -23,6 +23,8 @@ export function createBlankQuestion(defaultSubject = "Physics"): TestQuestion {
 interface QuestionEditorCardProps {
   initialQuestion?: TestQuestion;
   defaultSubject?: string;
+  lockedSubject?: string;
+  subjectOptions?: string[];
   submitLabel?: string;
   allowAddAnother?: boolean;
   onSave: (q: TestQuestion, addAnother: boolean) => Promise<void> | void;
@@ -32,15 +34,32 @@ interface QuestionEditorCardProps {
 export default function QuestionEditorCard({
   initialQuestion,
   defaultSubject = "Physics",
+  lockedSubject,
+  subjectOptions = [],
   submitLabel = "Save Question",
   allowAddAnother = false,
   onSave,
   onCancel,
 }: QuestionEditorCardProps) {
+  const effectiveDefaultSubject = lockedSubject || defaultSubject;
   const [draft, setDraft] = useState<TestQuestion>(() =>
     initialQuestion
-      ? { ...initialQuestion, options: [...initialQuestion.options] }
-      : createBlankQuestion(defaultSubject)
+      ? {
+          ...initialQuestion,
+          subject: lockedSubject || initialQuestion.subject,
+          options: [...initialQuestion.options],
+        }
+      : createBlankQuestion(effectiveDefaultSubject)
+  );
+  const [customSubjectMode, setCustomSubjectMode] = useState(
+    () =>
+      !lockedSubject &&
+      subjectOptions.length > 0 &&
+      !subjectOptions.some(
+        (s) =>
+          s.toLowerCase() ===
+          (initialQuestion?.subject || effectiveDefaultSubject).toLowerCase()
+      )
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -57,10 +76,12 @@ export default function QuestionEditorCard({
     setError("");
     setSaving(true);
     try {
+      const resolvedSubject =
+        lockedSubject?.trim() || draft.subject.trim() || "General";
       await onSave(
         {
           ...draft,
-          subject: draft.subject.trim() || "General",
+          subject: resolvedSubject,
           topic: draft.topic.trim() || "General",
           questionText: draft.questionText.trim(),
           questionImage: draft.questionImage?.trim() || undefined,
@@ -75,7 +96,7 @@ export default function QuestionEditorCard({
         addAnother
       );
       if (addAnother) {
-        setDraft(createBlankQuestion(draft.subject || defaultSubject));
+        setDraft(createBlankQuestion(resolvedSubject || effectiveDefaultSubject));
       }
     } catch (err) {
       setError(
@@ -118,13 +139,57 @@ export default function QuestionEditorCard({
           <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
             Subject
           </label>
-          <input
-            type="text"
-            value={draft.subject}
-            onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
-            placeholder="e.g., Physics"
-            className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
-          />
+          {lockedSubject ? (
+            <div className="w-full rounded-xl bg-[#EFF7FF] border border-[#0D5EF4]/30 px-3 py-2 text-sm font-bold text-[#0D5EF4] flex items-center justify-between gap-2">
+              <span className="truncate">{lockedSubject}</span>
+              <Lock className="w-3.5 h-3.5 shrink-0 opacity-75" />
+            </div>
+          ) : subjectOptions.length > 0 && !customSubjectMode ? (
+            <select
+              value={draft.subject}
+              onChange={(e) => {
+                if (e.target.value === "__custom__") {
+                  setCustomSubjectMode(true);
+                  setDraft({ ...draft, subject: "" });
+                } else {
+                  setDraft({ ...draft, subject: e.target.value });
+                }
+              }}
+              className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-sm font-semibold text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+            >
+              {subjectOptions.map((sub) => (
+                <option key={sub} value={sub}>
+                  {sub}
+                </option>
+              ))}
+              <option value="__custom__">+ Custom Subject...</option>
+            </select>
+          ) : (
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={draft.subject}
+                onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
+                placeholder="e.g., Physics"
+                className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+              />
+              {subjectOptions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomSubjectMode(false);
+                    setDraft({
+                      ...draft,
+                      subject: subjectOptions[0] || defaultSubject,
+                    });
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-[#5C6B7F] shrink-0"
+                >
+                  List
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div>
           <label className="block text-xs font-bold text-[#5C6B7F] mb-1">

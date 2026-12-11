@@ -1,15 +1,22 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import ScrollReveal from "@/components/motion/ScrollReveal";
 import { usePlatform } from "@/lib/context/PlatformContext";
 
-export default function AdminLoginPage() {
+function AdminLoginInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectParam = searchParams.get("redirect") ?? "";
+  const safeRedirect =
+    redirectParam.startsWith("/admin/") &&
+    !redirectParam.startsWith("/admin/login")
+      ? redirectParam
+      : "/admin/dashboard";
   const { loginWithBackend, logout } = usePlatform();
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,7 +44,7 @@ export default function AdminLoginPage() {
         setNotice("Access denied: this account does not have Admin or Staff role.");
         return;
       }
-      router.push("/admin/dashboard");
+      router.push(safeRedirect);
     } catch (err) {
       setNotice(
         err instanceof Error ? err.message : "Invalid admin credentials."
@@ -141,5 +148,19 @@ export default function AdminLoginPage() {
         </div>
       </ScrollReveal>
     </div>
+  );
+}
+
+export default function AdminLoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#05283B] flex items-center justify-center text-white text-sm font-semibold">
+          Loading admin login...
+        </div>
+      }
+    >
+      <AdminLoginInner />
+    </Suspense>
   );
 }

@@ -39,6 +39,7 @@ import {
   type AddAcademicRecordPayload,
   type BackendAcademicRecordResponse,
   type BackendApplicationServiceResponse,
+  type BackendCourseSubCategoryResponse,
   type BackendStudentProfileResponse,
   type BackendUserRole,
   type UpsertStudentProfilePayload,
@@ -99,6 +100,7 @@ import {
   createCoursePackageApi,
   createTrainingCourseApi,
   deleteCoursePackageApi,
+  deleteCourseSubCategoryApi,
   deleteTrainingCourseApi,
   getCoursePackagesApi,
   getCourseSubCategoriesApi,
@@ -106,6 +108,7 @@ import {
   mapBackendCoursePackageToFrontend,
   mapBackendSubCategoriesToRecord,
   mapBackendTrainingCourseToFrontend,
+  mapCourseMainCategoryFromBackend,
   updateCoursePackageApi,
   updateTrainingCourseApi,
 } from "@/lib/services/platform-api";
@@ -214,8 +217,11 @@ interface PlatformContextValue {
   courses: Course[];
   courseSubCategories: Record<CourseMainCategory, string[]>;
   addCourseSubCategory: (main: CourseMainCategory, name: string) => void;
+  deleteCourseSubCategory: (main: CourseMainCategory, name: string) => Promise<void>;
   upsertCourse: (course: Course) => void;
+  upsertCourseAsync: (course: Course) => Promise<Course>;
   deleteCourse: (id: string) => void;
+  deleteCourseAsync: (id: string) => Promise<void>;
   packages: CoursePackage[];
   upsertPackage: (pkg: CoursePackage) => void;
   deletePackage: (id: string) => void;
@@ -225,6 +231,10 @@ interface PlatformContextValue {
   testPapers: TestPaper[];
   testCategories: { Engineering: string[]; Medical: string[]; Other: string[] };
   addTestCategory: (
+    main: "Engineering" | "Medical" | "Other",
+    name: string
+  ) => void;
+  deleteTestCategory: (
     main: "Engineering" | "Medical" | "Other",
     name: string
   ) => void;
@@ -306,6 +316,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [courseSubCategories, setCourseSubCategories] = useState<
     Record<CourseMainCategory, string[]>
   >(EMPTY_COURSE_SUBCATEGORIES);
+  const [courseSubCategoryItems, setCourseSubCategoryItems] = useState<
+    BackendCourseSubCategoryResponse[]
+  >([]);
   const [packages, setPackages] = useState<CoursePackage[]>([]);
   const [enrolledCourseIds, setEnrolledCourseIds] = useState<string[]>([]);
   const [testPapers, setTestPapers] = useState<TestPaper[]>([]);
@@ -387,6 +400,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           setTestSeries(backendSeries.map(mapBackendTestSeriesToFrontend));
           setCourses(backendCourses.map(mapBackendTrainingCourseToFrontend));
           setPackages(backendPackages.map(mapBackendCoursePackageToFrontend));
+          setCourseSubCategoryItems(backendSubCats);
           setCourseSubCategories(mapBackendSubCategoriesToRecord(backendSubCats));
         } catch {
           // Keep existing fallback data if admin fetch fails
@@ -772,6 +786,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             setPackages(pubPackages.map(mapBackendCoursePackageToFrontend));
           }
           if (pubSubCats) {
+            setCourseSubCategoryItems(pubSubCats);
             setCourseSubCategories(mapBackendSubCategoriesToRecord(pubSubCats));
           }
         }
@@ -914,10 +929,42 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       [main]: prev[main].includes(trimmed) ? prev[main] : [...prev[main], trimmed],
     }));
-    void addCourseSubCategoryApi(main, trimmed).catch(() => {});
+    void addCourseSubCategoryApi(main, trimmed)
+      .then((created) => {
+        setCourseSubCategoryItems((prev) => [
+          ...prev.filter((i) => i.id !== created.id),
+          created,
+        ]);
+      })
+      .catch(() => {});
   };
 
-  const upsertCourse = (course: Course) => {
+  const deleteCourseSubCategory = async (
+    main: CourseMainCategory,
+    name: string
+  ): Promise<void> => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const match = courseSubCategoryItems.find(
+      (item) =>
+        mapCourseMainCategoryFromBackend(item.mainCategory) === main &&
+        item.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (match && UUID_REGEX.test(match.id)) {
+      await deleteCourseSubCategoryApi(match.id);
+      setCourseSubCategoryItems((prev) =>
+        prev.filter((item) => item.id !== match.id)
+      );
+    }
+    setCourseSubCategories((prev) => ({
+      ...prev,
+      [main]: prev[main].filter(
+        (sub) => sub.trim().toLowerCase() !== trimmed.toLowerCase()
+      ),
+    }));
+  };
+
+  const upsertCourseAsync = async (course: Course): Promise<Course> => {
     const isUuid = UUID_REGEX.test(course.id);
     if (course.subCategory.trim()) {
       setCourseSubCategories((prev) => ({
@@ -934,25 +981,36 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       }
       return [course, ...prev];
     });
-    const req = isUuid
+    const saved = await (isUuid
       ? updateTrainingCourseApi(course.id, course)
-      : createTrainingCourseApi(course);
-    void req
-      .then((saved) => {
-        const mapped = mapBackendTrainingCourseToFrontend(saved);
-        setCourses((prev) => [
-          mapped,
-          ...prev.filter((c) => c.id !== course.id && c.id !== mapped.id),
-        ]);
-      })
-      .catch(() => {});
+      : createTrainingCourseApi(course));
+    const mapped = mapBackendTrainingCourseToFrontend(saved);
+    setCourses((prev) => [
+      mapped,
+      ...prev.filter((c) => c.id !== course.id && c.id !== mapped.id),
+    ]);
+    return mapped;
+  };
+
+  const upsertCourse = (course: Course) => {
+    void upsertCourseAsync(course).catch(() => {});
+  };
+
+  const deleteCourseAsync = async (id: string): Promise<void> => {
+    const previous = courses;
+    setCourses((prev) => prev.filter((c) => c.id !== id));
+    if (UUID_REGEX.test(id)) {
+      try {
+        await deleteTrainingCourseApi(id);
+      } catch (err) {
+        setCourses(previous);
+        throw err;
+      }
+    }
   };
 
   const deleteCourse = (id: string) => {
-    setCourses((prev) => prev.filter((c) => c.id !== id));
-    if (UUID_REGEX.test(id)) {
-      void deleteTrainingCourseApi(id).catch(() => {});
-    }
+    void deleteCourseAsync(id).catch(() => {});
   };
 
   const upsertPackage = (pkg: CoursePackage) => {
@@ -993,6 +1051,20 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     setTestCategories((prev) => ({
       ...prev,
       [main]: prev[main].includes(trimmed) ? prev[main] : [...prev[main], trimmed],
+    }));
+  };
+
+  const deleteTestCategory = (
+    main: "Engineering" | "Medical" | "Other",
+    name: string
+  ) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setTestCategories((prev) => ({
+      ...prev,
+      [main]: prev[main].filter(
+        (cat) => cat.trim().toLowerCase() !== trimmed.toLowerCase()
+      ),
     }));
   };
 
@@ -1309,8 +1381,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         courses,
         courseSubCategories,
         addCourseSubCategory,
+        deleteCourseSubCategory,
         upsertCourse,
+        upsertCourseAsync,
         deleteCourse,
+        deleteCourseAsync,
         packages,
         upsertPackage,
         deletePackage,
@@ -1318,6 +1393,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         testPapers,
         testCategories,
         addTestCategory,
+        deleteTestCategory,
         upsertTestPaper,
         upsertTestPaperAsync,
         deleteTestPaper,

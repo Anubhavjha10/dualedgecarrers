@@ -1,8 +1,21 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import { BookOpen, Edit3, Plus, Star, Trash2, X } from "lucide-react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  BookOpen,
+  CheckCircle2,
+  Edit3,
+  FolderTree,
+  Loader2,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
 import EmptyState from "@/components/ui/EmptyState";
 import { usePlatform } from "@/lib/context/PlatformContext";
@@ -37,7 +50,7 @@ function createEmptyCourse(
     originalPrice: 9999,
     discountedPrice: 5999,
     isFeatured: false,
-    isPublished: true,
+    isPublished: false,
     isArchived: false,
   };
 }
@@ -48,14 +61,52 @@ export default function AdminCoursesPage() {
     courseSubCategories,
     addCourseSubCategory,
     upsertCourse,
-    deleteCourse,
+    upsertCourseAsync,
+    deleteCourseAsync,
   } = usePlatform();
 
+  // Table Filters
+  const [categoryFilter, setCategoryFilter] = useState<
+    "All" | CourseMainCategory
+  >("All");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "published" | "draft"
+  >("all");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Modal State
   const [editing, setEditing] = useState<Course | null>(null);
   const [subjectsText, setSubjectsText] = useState("");
   const [syllabusText, setSyllabusText] = useState("");
   const [outcomesText, setOutcomesText] = useState("");
   const [newSubCategoryInput, setNewSubCategoryInput] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // Delete & Status Feedback
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const filteredCourses = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return courses.filter((c) => {
+      const matchCat =
+        categoryFilter === "All" || c.category === categoryFilter;
+      const matchStatus =
+        statusFilter === "all" ||
+        (statusFilter === "published" && c.isPublished) ||
+        (statusFilter === "draft" && !c.isPublished);
+      const matchQuery =
+        !q ||
+        c.title.toLowerCase().includes(q) ||
+        c.category.toLowerCase().includes(q) ||
+        c.subCategory.toLowerCase().includes(q);
+      return matchCat && matchStatus && matchQuery;
+    });
+  }, [courses, categoryFilter, statusFilter, searchQuery]);
 
   const openModal = (course?: Course) => {
     const target = course
@@ -66,6 +117,7 @@ export default function AdminCoursesPage() {
     setSyllabusText(target.syllabus.join("\n"));
     setOutcomesText(target.learningOutcomes.join("\n"));
     setNewSubCategoryInput("");
+    setConfirmDeleteId(null);
   };
 
   const handleAddInlineSubCategory = () => {
@@ -86,9 +138,12 @@ export default function AdminCoursesPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [editing]);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing || !editing.title.trim()) return;
+    setSaving(true);
+    setBanner(null);
+
     const slug =
       editing.slug.trim() ||
       editing.title
@@ -101,7 +156,7 @@ export default function AdminCoursesPage() {
       courseSubCategories[editing.category]?.[0] ||
       editing.category;
 
-    upsertCourse({
+    const payload: Course = {
       ...editing,
       slug,
       subCategory: resolvedSub,
@@ -118,8 +173,52 @@ export default function AdminCoursesPage() {
         .split("\n")
         .map((s) => s.trim())
         .filter(Boolean),
-    });
-    setEditing(null);
+    };
+
+    try {
+      await upsertCourseAsync(payload);
+      setBanner({
+        type: "success",
+        text: `Course "${payload.title}" saved successfully.`,
+      });
+      setEditing(null);
+    } catch (err) {
+      setBanner({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Unable to save course. Please try again.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteCourse = async (course: Course) => {
+    setDeletingId(course.id);
+    setBanner(null);
+    try {
+      await deleteCourseAsync(course.id);
+      setConfirmDeleteId(null);
+      if (editing?.id === course.id) {
+        setEditing(null);
+      }
+      setBanner({
+        type: "success",
+        text: `Course "${course.title}" deleted permanently.`,
+      });
+    } catch (err) {
+      setBanner({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Unable to delete course right now. It may have linked enrollments or orders.",
+      });
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const subCatOptions = editing
@@ -131,120 +230,275 @@ export default function AdminCoursesPage() {
       )
     : [];
 
+  const isEditingExisting = Boolean(
+    editing && courses.some((c) => c.id === editing.id)
+  );
+
   return (
     <AdminShell
       title="Courses Management"
-      subtitle="Create, edit, categorize, feature, publish/unpublish, or remove courses."
+      subtitle="Create, filter, edit, publish/draft, or delete courses across Engineering, Medical, and Technical tracks."
     >
-      <div className="space-y-6">
+      <div className="space-y-5">
+        {/* Top Summary + Primary CTA */}
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="text-sm text-[#5C6B7F]">
-            Total Courses:{" "}
-            <strong className="text-[#0B1C39]">{courses.length}</strong> (changes
-            reflect live on /courses)
-          </p>
+          <div className="flex flex-wrap items-center gap-2.5 text-sm text-[#5C6B7F]">
+            <span>
+              Total Courses:{" "}
+              <strong className="text-[#0B1C39]">{courses.length}</strong>
+            </span>
+            <span className="text-slate-300">•</span>
+            <Link
+              href="/admin/course-categories"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D5EF4] hover:underline"
+            >
+              <FolderTree className="w-3.5 h-3.5" />
+              <span>Manage Course Categories</span>
+            </Link>
+          </div>
+
           <button
             type="button"
             onClick={() => openModal()}
-            className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-full"
+            className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-full shadow-sm transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Add New Course</span>
           </button>
         </div>
 
-        {courses.length === 0 ? (
+        {/* Search & Filters */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {(["All", "Engineering", "Medical", "Technical"] as const).map(
+              (cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`px-3.5 py-2 rounded-full text-xs font-bold transition-colors ${
+                    categoryFilter === cat
+                      ? "bg-[#0D5EF4] text-white"
+                      : "bg-[#F3F6FA] text-[#0B1C39] hover:bg-slate-200"
+                  }`}
+                >
+                  {cat}
+                </button>
+              )
+            )}
+
+            <div className="h-5 w-px bg-slate-200 mx-1 hidden sm:block" />
+
+            {(["all", "published", "draft"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold capitalize transition-colors ${
+                  statusFilter === st
+                    ? st === "draft"
+                      ? "bg-amber-100 text-amber-900 border border-amber-300"
+                      : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : "bg-slate-100 text-[#5C6B7F]"
+                }`}
+              >
+                {st === "all" ? "All Status" : st}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full lg:w-72">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search course title or sub-category..."
+              className="w-full rounded-full bg-[#F3F6FA] border border-slate-200 pl-10 pr-4 py-2 text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Status Feedback Banner */}
+        {banner && (
+          <div
+            className={`rounded-2xl border px-5 py-3.5 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold ${
+              banner.type === "success"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : "bg-rose-50 border-rose-200 text-rose-700"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {banner.type === "error" ? (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span>{banner.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              className="p-1 opacity-70 hover:opacity-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Courses List */}
+        {filteredCourses.length === 0 ? (
           <EmptyState
             icon={BookOpen}
-            title="No courses created yet"
-            description="Add your first Engineering, Medical, or Technical course to list it on the public catalog."
-            action={{ label: "Add New Course", onClick: () => openModal() }}
+            title={
+              courses.length === 0
+                ? "No courses created yet"
+                : "No courses match your filters"
+            }
+            description={
+              courses.length === 0
+                ? "Add your first Engineering, Medical, or Technical course to list it on the public catalog."
+                : "Try clearing the search query or switching category/status filters."
+            }
+            action={
+              courses.length === 0
+                ? { label: "Add New Course", onClick: () => openModal() }
+                : undefined
+            }
           />
         ) : (
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
-                <thead className="bg-[#FAFCFF] border-b border-slate-200 text-xs font-bold uppercase text-[#5C6B7F]">
+                <thead className="bg-[#FAFCFF] border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-[#5C6B7F]">
                   <tr>
-                    <th className="py-3.5 px-5">Course Title</th>
+                    <th className="py-3.5 px-5">Course</th>
                     <th className="py-3.5 px-5">Category</th>
-                    <th className="py-3.5 px-5">Duration &amp; Tests</th>
+                    <th className="py-3.5 px-5">Duration</th>
                     <th className="py-3.5 px-5">Pricing</th>
-                    <th className="py-3.5 px-5">Flags</th>
+                    <th className="py-3.5 px-5">Status</th>
                     <th className="py-3.5 px-5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {courses.map((c) => (
-                    <tr key={c.id} className="hover:bg-[#FAFCFF]">
-                      <td className="py-4 px-5 font-bold text-[#0B1C39] max-w-xs">
-                        {c.title}
-                      </td>
-                      <td className="py-4 px-5 text-xs">
-                        <span className="font-bold text-[#0D5EF4] block">
-                          {c.category}
-                        </span>
-                        <span className="text-[#5C6B7F]">{c.subCategory}</span>
-                      </td>
-                      <td className="py-4 px-5 text-xs text-[#5C6B7F]">
-                        {c.duration} • {c.testPapersCount} Tests
-                      </td>
-                      <td className="py-4 px-5 text-xs">
-                        <div className="font-extrabold text-[#0B1C39]">
-                          ₹{c.discountedPrice.toLocaleString("en-IN")}
-                        </div>
-                        <div className="text-slate-400 line-through">
-                          ₹{c.originalPrice.toLocaleString("en-IN")}
-                        </div>
-                      </td>
-                      <td className="py-4 px-5 space-x-1.5 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            upsertCourse({ ...c, isPublished: !c.isPublished })
-                          }
-                          className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
-                            c.isPublished
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-slate-200 text-slate-600"
-                          }`}
-                        >
-                          {c.isPublished ? "Published" : "Draft"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            upsertCourse({ ...c, isFeatured: !c.isFeatured })
-                          }
-                          className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full ${
-                            c.isFeatured
-                              ? "bg-amber-100 text-amber-900"
-                              : "bg-slate-100 text-slate-500"
-                          }`}
-                        >
-                          <Star className="w-3 h-3" />
-                          <span>Featured</span>
-                        </button>
-                      </td>
-                      <td className="py-4 px-5 text-right whitespace-nowrap space-x-2">
-                        <button
-                          type="button"
-                          onClick={() => openModal(c)}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-[#0D5EF4] bg-[#EFF7FF] px-3 py-1.5 rounded-full"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteCourse(c.id)}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1.5 rounded-full"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredCourses.map((c) => {
+                    const isConfirming = confirmDeleteId === c.id;
+                    const isDeleting = deletingId === c.id;
+
+                    return (
+                      <tr
+                        key={c.id}
+                        className="hover:bg-[#FAFCFF] transition-colors align-middle"
+                      >
+                        <td className="py-4 px-5 max-w-xs">
+                          <div className="font-bold text-[#0B1C39] truncate">
+                            {c.title}
+                          </div>
+                          <div className="text-xs text-[#5C6B7F] truncate mt-0.5">
+                            {c.shortDescription || "No short summary"}
+                          </div>
+                        </td>
+                        <td className="py-4 px-5 text-xs whitespace-nowrap">
+                          <span className="font-bold text-[#0D5EF4] block">
+                            {c.category}
+                          </span>
+                          <span className="text-[#5C6B7F]">
+                            {c.subCategory || "—"}
+                          </span>
+                        </td>
+                        <td className="py-4 px-5 text-xs text-[#5C6B7F] whitespace-nowrap">
+                          <div>{c.duration}</div>
+                          <div className="text-[11px]">
+                            {c.testPapersCount} Tests
+                          </div>
+                        </td>
+                        <td className="py-4 px-5 text-xs whitespace-nowrap">
+                          <div className="font-extrabold text-[#0B1C39]">
+                            ₹{c.discountedPrice.toLocaleString("en-IN")}
+                          </div>
+                          {c.originalPrice > c.discountedPrice && (
+                            <div className="text-slate-400 line-through">
+                              ₹{c.originalPrice.toLocaleString("en-IN")}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-4 px-5 space-x-1.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              upsertCourse({ ...c, isPublished: !c.isPublished })
+                            }
+                            className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                              c.isPublished
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {c.isPublished ? "Published" : "Draft"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              upsertCourse({ ...c, isFeatured: !c.isFeatured })
+                            }
+                            className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                              c.isFeatured
+                                ? "bg-amber-100 text-amber-900"
+                                : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            <Star className="w-3 h-3" />
+                            <span>Featured</span>
+                          </button>
+                        </td>
+                        <td className="py-4 px-5 text-right whitespace-nowrap">
+                          {isConfirming ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => void handleDeleteCourse(c)}
+                                className="inline-flex items-center gap-1 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 rounded-full disabled:opacity-60"
+                              >
+                                {isDeleting ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                )}
+                                <span>Confirm Delete</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-[#0B1C39] px-3 py-1.5 rounded-full"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openModal(c)}
+                                className="inline-flex items-center gap-1 text-xs font-bold text-[#0D5EF4] bg-[#EFF7FF] hover:bg-blue-100 px-3 py-1.5 rounded-full transition-colors"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(c.id)}
+                                className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-full transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -267,9 +521,7 @@ export default function AdminCoursesPage() {
             <div className="shrink-0 px-6 py-4 bg-white border-b border-slate-100 flex items-center justify-between gap-4">
               <div>
                 <h3 className="text-lg font-bold text-[#0B1C39]">
-                  {courses.some((c) => c.id === editing.id)
-                    ? "Edit Course"
-                    : "Create New Course"}
+                  {isEditingExisting ? "Edit Course" : "Create New Course"}
                 </h3>
                 <p className="text-xs text-[#5C6B7F]">
                   Configure course details, syllabus, pricing, and visibility.
@@ -632,20 +884,61 @@ export default function AdminCoursesPage() {
             </div>
 
             {/* Fixed Modal Footer */}
-            <div className="shrink-0 px-6 py-3.5 bg-[#FAFCFF] border-t border-slate-100 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="px-5 py-2.5 rounded-full bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-[#0B1C39] transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-6 py-2.5 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold shadow-sm transition-colors"
-              >
-                Save Course
-              </button>
+            <div className="shrink-0 px-6 py-3.5 bg-[#FAFCFF] border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                {isEditingExisting &&
+                  (confirmDeleteId === editing.id ? (
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={deletingId === editing.id}
+                        onClick={() => void handleDeleteCourse(editing)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-60"
+                      >
+                        {deletingId === editing.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>Confirm Delete Course</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-3 py-2 rounded-full bg-slate-200 text-xs font-bold text-[#0B1C39]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(editing.id)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete Course</span>
+                    </button>
+                  ))}
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setEditing(null)}
+                  className="px-5 py-2.5 rounded-full bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-[#0B1C39] transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-xs font-bold shadow-sm transition-colors"
+                >
+                  {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{saving ? "Saving..." : "Save Course"}</span>
+                </button>
+              </div>
             </div>
           </form>
         </div>

@@ -1566,6 +1566,12 @@ export async function addCourseSubCategoryApi(
   );
 }
 
+export async function deleteCourseSubCategoryApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/course-categories/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export async function getTrainingCoursesApi(
   includeAll = false
 ): Promise<BackendTrainingCourseResponse[]> {

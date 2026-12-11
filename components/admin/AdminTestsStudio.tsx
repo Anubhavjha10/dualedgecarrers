@@ -37,6 +37,7 @@ export default function AdminTestsStudio({
     testPapers,
     testCategories,
     addTestCategory,
+    deleteTestCategory,
     upsertTestPaper,
     deleteTestPaper,
     questions,
@@ -55,6 +56,9 @@ export default function AdminTestsStudio({
     "All" | "Engineering" | "Medical" | "Other"
   >("All");
   const [paperPricing, setPaperPricing] = useState<"all" | "free" | "paid">(
+    "all"
+  );
+  const [paperStatus, setPaperStatus] = useState<"all" | "published" | "draft">(
     "all"
   );
 
@@ -90,14 +94,18 @@ export default function AdminTestsStudio({
         paperPricing === "all" ||
         (paperPricing === "free" && t.isFree) ||
         (paperPricing === "paid" && !t.isFree);
+      const matchStatus =
+        paperStatus === "all" ||
+        (paperStatus === "published" && t.isPublished) ||
+        (paperStatus === "draft" && !t.isPublished);
       const matchQuery =
         !q ||
         t.title.toLowerCase().includes(q) ||
         t.examCategory.toLowerCase().includes(q) ||
         t.subject.toLowerCase().includes(q);
-      return matchStream && matchPricing && matchQuery;
+      return matchStream && matchPricing && matchStatus && matchQuery;
     });
-  }, [testPapers, paperStream, paperPricing, paperSearch]);
+  }, [testPapers, paperStream, paperPricing, paperStatus, paperSearch]);
 
   const availableSubjects = useMemo(
     () =>
@@ -302,6 +310,35 @@ export default function AdminTestsStudio({
                     {p}
                   </button>
                 ))}
+
+                <div className="h-5 w-px bg-slate-200 mx-1 hidden sm:block" />
+
+                {(["all", "published", "draft"] as const).map((st) => {
+                  const count =
+                    st === "draft"
+                      ? testPapers.filter((t) => !t.isPublished).length
+                      : st === "published"
+                        ? testPapers.filter((t) => t.isPublished).length
+                        : null;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setPaperStatus(st)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold capitalize transition-colors ${
+                        paperStatus === st
+                          ? st === "draft"
+                            ? "bg-amber-100 text-amber-900 border border-amber-300"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-slate-100 text-[#5C6B7F]"
+                      }`}
+                    >
+                      {st === "all"
+                        ? "All Status"
+                        : `${st}${count !== null ? ` (${count})` : ""}`}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="relative w-full lg:w-72">
@@ -342,7 +379,7 @@ export default function AdminTestsStudio({
                     <thead className="bg-[#FAFCFF] border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-[#5C6B7F]">
                       <tr>
                         <th className="py-3.5 px-5">Test Title</th>
-                        <th className="py-3.5 px-5">Stream &amp; Exam</th>
+                        <th className="py-3.5 px-5">Category &amp; Sub-Category</th>
                         <th className="py-3.5 px-5">Questions &amp; Marks</th>
                         <th className="py-3.5 px-5">Pricing</th>
                         <th className="py-3.5 px-5">Visibility</th>
@@ -663,6 +700,7 @@ export default function AdminTestsStudio({
               <QuestionEditorCard
                 key={editingQuestion?.id ?? "new-library-q"}
                 initialQuestion={editingQuestion ?? undefined}
+                subjectOptions={availableSubjects}
                 allowAddAnother={!editingQuestion}
                 submitLabel={editingQuestion ? "Update Question" : "Save Question"}
                 onCancel={() => {
@@ -790,7 +828,7 @@ export default function AdminTestsStudio({
             >
               <div className="sm:w-48">
                 <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                  Exam Group
+                  Exam Category
                 </label>
                 <select
                   value={catGroup}
@@ -803,18 +841,18 @@ export default function AdminTestsStudio({
                 >
                   <option value="Engineering">Engineering</option>
                   <option value="Medical">Medical</option>
-                  <option value="Other">Other Competitive</option>
+                  <option value="Other">Other</option>
                 </select>
               </div>
               <div className="flex-1">
                 <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                  New Examination Category
+                  New Exam Sub-Category
                 </label>
                 <input
                   type="text"
                   value={catName}
                   onChange={(e) => setCatName(e.target.value)}
-                  placeholder="e.g., JEE Main Mock Tests, NEET Full Length..."
+                  placeholder="e.g., JEE Main, NEET UG, CUET..."
                   className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-4 py-2.5 text-sm"
                 />
               </div>
@@ -823,7 +861,7 @@ export default function AdminTestsStudio({
                 className="inline-flex items-center justify-center gap-2 bg-[#0D5EF4] text-white text-xs sm:text-sm font-bold px-6 py-2.5 rounded-full"
               >
                 <FolderPlus className="w-4 h-4" />
-                <span>Add Category</span>
+                <span>Add Sub-Category</span>
               </button>
             </form>
 
@@ -839,16 +877,24 @@ export default function AdminTestsStudio({
                   <div className="mt-4 space-y-2 text-sm">
                     {testCategories[grp].length === 0 ? (
                       <p className="text-xs text-[#5C6B7F]">
-                        No test categories added yet.
+                        No exam sub-categories added yet.
                       </p>
                     ) : (
                       <ul className="space-y-2">
                         {testCategories[grp].map((cat) => (
                           <li
                             key={cat}
-                            className="px-3 py-2 rounded-xl bg-[#FAFCFF] border border-slate-100 font-semibold text-[#0B1C39]"
+                            className="px-3.5 py-2.5 rounded-xl bg-[#FAFCFF] border border-slate-200/80 flex items-center justify-between gap-2 font-semibold text-[#0B1C39]"
                           >
-                            {cat}
+                            <span className="truncate">{cat}</span>
+                            <button
+                              type="button"
+                              onClick={() => deleteTestCategory(grp, cat)}
+                              title={`Remove ${cat}`}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </li>
                         ))}
                       </ul>

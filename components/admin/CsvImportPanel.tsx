@@ -18,12 +18,16 @@ import {
 
 interface CsvImportPanelProps {
   actionLabel?: string;
+  defaultSubject?: string;
+  forceSubject?: boolean;
   onImport: (questions: TestQuestion[]) => Promise<void> | void;
   onClose: () => void;
 }
 
 export default function CsvImportPanel({
   actionLabel = "Import Questions",
+  defaultSubject,
+  forceSubject = false,
   onImport,
   onClose,
 }: CsvImportPanelProps) {
@@ -31,7 +35,21 @@ export default function CsvImportPanel({
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState("");
 
-  const parsed = useMemo(() => parseQuestionCsv(csvText), [csvText]);
+  const parsed = useMemo(() => {
+    const raw = parseQuestionCsv(csvText);
+    if (!defaultSubject) return raw;
+    return {
+      ...raw,
+      valid: raw.valid.map((q) => ({
+        ...q,
+        subject: forceSubject
+          ? defaultSubject
+          : q.subject && q.subject !== "General"
+            ? q.subject
+            : defaultSubject,
+      })),
+    };
+  }, [csvText, defaultSubject, forceSubject]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -70,6 +88,11 @@ export default function CsvImportPanel({
             </h4>
             <p className="text-xs text-[#5C6B7F]">
               Upload a <code>.csv</code> file or paste rows below to preview before importing.
+              {forceSubject && defaultSubject && (
+                <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4] font-bold">
+                  Subject set to {defaultSubject}
+                </span>
+              )}
             </p>
           </div>
         </div>

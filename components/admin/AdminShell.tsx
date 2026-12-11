@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
@@ -14,6 +14,8 @@ import {
   FolderTree,
   Globe,
   LayoutDashboard,
+  Loader2,
+  LogIn,
   LogOut,
   Menu,
   MessageSquare,
@@ -68,8 +70,18 @@ export default function AdminShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { currentUser, logout } = usePlatform();
+  const { currentUser, authHydrated, logout } = usePlatform();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const isAuthorizedAdmin = Boolean(currentUser && currentUser.role === "admin");
+
+  useEffect(() => {
+    if (!authHydrated || isAuthorizedAdmin) return;
+    const currentSearch =
+      typeof window !== "undefined" ? window.location.search : "";
+    const target = `${pathname}${currentSearch}`;
+    router.replace(`/admin/login?redirect=${encodeURIComponent(target)}`);
+  }, [authHydrated, isAuthorizedAdmin, pathname, router]);
 
   const handleLogout = () => {
     logout();
@@ -197,13 +209,20 @@ export default function AdminShell({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-900">
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full ${
+                isAuthorizedAdmin
+                  ? "bg-emerald-50 text-emerald-700"
+                  : "bg-amber-100 text-amber-900"
+              }`}
+            >
               <ShieldAlert className="w-3.5 h-3.5" />
               <span>
-                {currentUser &&
-                currentUser.id !== "admin-preview"
-                  ? "Admin Session"
-                  : "Admin Preview"}
+                {!authHydrated
+                  ? "Checking Session..."
+                  : isAuthorizedAdmin
+                    ? "Admin Session"
+                    : "Sign In Required"}
               </span>
             </span>
           </div>
@@ -211,9 +230,35 @@ export default function AdminShell({
 
         <div className="flex-1 overflow-y-auto clean-scrollbar">
           <main className="p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-            <ScrollReveal variant="fade" duration={0.45} immediate>
-              {children}
-            </ScrollReveal>
+            {!authHydrated ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm font-semibold text-[#5C6B7F] flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#0D5EF4]" />
+                <span>Verifying admin session...</span>
+              </div>
+            ) : !isAuthorizedAdmin ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 text-center space-y-4 max-w-lg mx-auto my-8 shadow-sm">
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
+                  <ShieldAlert className="w-6 h-6" />
+                </div>
+                <h2 className="text-lg font-bold text-[#0B1C39]">
+                  Admin Sign-In Required
+                </h2>
+                <p className="text-xs sm:text-sm text-[#5C6B7F]">
+                  Your admin session expired or you haven&apos;t signed in yet. Sign in to load and save test papers, courses, and inquiries.
+                </p>
+                <Link
+                  href={`/admin/login?redirect=${encodeURIComponent(pathname)}`}
+                  className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-6 py-2.5 rounded-full transition-colors"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Go to Admin Login</span>
+                </Link>
+              </div>
+            ) : (
+              <ScrollReveal variant="fade" duration={0.45} immediate>
+                {children}
+              </ScrollReveal>
+            )}
           </main>
         </div>
       </div>

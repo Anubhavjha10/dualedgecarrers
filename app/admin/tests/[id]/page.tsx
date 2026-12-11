@@ -1,125 +1,193 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
+  BookOpen,
   Check,
   CheckCircle2,
-  Edit3,
   ExternalLink,
   FileQuestion,
-  Library,
+  FolderPlus,
+  Layers,
   Loader2,
   Plus,
+  RotateCcw,
   Save,
-  Search,
-  Trash2,
-  Upload,
+  Send,
+  Sparkles,
+  Tag,
   X,
 } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
 import EmptyState from "@/components/ui/EmptyState";
-import QuestionEditorCard from "@/components/admin/QuestionEditorCard";
-import CsvImportPanel from "@/components/admin/CsvImportPanel";
+import TestBuilderStepper from "@/components/admin/TestBuilderStepper";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type {
+  CourseMainCategory,
   TestDifficulty,
   TestPaper,
   TestQuestion,
 } from "@/lib/types/platform";
+import {
+  buildAutoSlug,
+  clearLocalBuilderDraft,
+  collectKnownSubjects,
+  createBlankTestPaper,
+  normalizeSubjectLabel,
+  parseSubjectList,
+  readLocalBuilderDraft,
+  serializeSubjectList,
+  STANDARD_TEST_INSTRUCTIONS,
+  writeLocalBuilderDraft,
+} from "@/lib/utils/test-builder";
 
-const STANDARD_INSTRUCTIONS = [
-  "Each question carries +4 marks for a correct answer and -1 mark for an incorrect answer.",
-  "Unanswered questions carry 0 marks.",
-  "Use the Question Palette to jump between questions or Mark for Review.",
-  "Answers and detailed explanations are revealed immediately after submission.",
-];
+type WizardStep = 1 | 2 | 3 | 4;
 
-function createBlankTestPaper(defaultCategory = ""): TestPaper {
-  return {
-    id: `tst-${Date.now()}`,
-    slug: "",
-    title: "",
-    mainCategory: "Engineering",
-    examCategory: defaultCategory,
-    examYear: String(new Date().getFullYear()),
-    subject: "",
-    totalQuestions: 0,
-    maxMarks: 0,
-    durationMinutes: 30,
-    difficulty: "Moderate",
-    price: 199,
-    isFree: false,
-    isPublished: true,
-    isFeatured: false,
-    isArchived: false,
-    instructions: [...STANDARD_INSTRUCTIONS],
-    questionIds: [],
-  };
+function clampStep(val: number): WizardStep {
+  if (val === 2 || val === 3 || val === 4) return val;
+  return 1;
 }
 
-export default function AdminTestPaperBuilderPage() {
+function mapTestCatToCourseCat(
+  mc: "Engineering" | "Medical" | "Other"
+): CourseMainCategory {
+  if (mc === "Medical") return "Medical";
+  if (mc === "Other") return "Technical";
+  return "Engineering";
+}
+
+function AdminTestPaperWizardInner() {
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const {
+    authHydrated,
     testPapers,
     testCategories,
+    courseSubCategories,
     addTestCategory,
+    addCourseSubCategory,
     questions,
     upsertTestPaperAsync,
-    upsertQuestionAsync,
-    bulkImportQuestionsAsync,
   } = usePlatform();
 
   const rawId = decodeURIComponent(params.id ?? "new");
   const isNew = rawId === "new";
+  const stepQuery = Number(searchParams.get("step") ?? "0");
+
   const existingPaper = useMemo(
     () => (isNew ? undefined : testPapers.find((t) => t.id === rawId)),
     [isNew, testPapers, rawId]
   );
 
-  const [draft, setDraft] = useState<TestPaper | null>(() =>
-    isNew
-      ? createBlankTestPaper(testCategories.Engineering[0] ?? "")
-      : existingPaper
-        ? {
-            ...existingPaper,
-            instructions: [...existingPaper.instructions],
-            questionIds: [...existingPaper.questionIds],
-          }
-        : null
+  const [currentStep, setCurrentStep] = useState<WizardStep>(() =>
+    stepQuery >= 1 && stepQuery <= 4 ? clampStep(stepQuery) : 1
   );
+  const [draft, setDraft] = useState<TestPaper | null>(() =>
+    isNew ? createBlankTestPaper("") : null
+  );
+  const [restoredFromLocal, setRestoredFromLocal] = useState(false);
+  const [localChecked, setLocalChecked] = useState(false);
 
-  // Sync draft if existingPaper arrives after initial mount (e.g. backend hydration)
+  // Sync step from ?step= query parameter on client navigations
   useEffect(() => {
-    if (!isNew && existingPaper && !draft) {
+    if (stepQuery >= 1 && stepQuery <= 4) {
+      setCurrentStep(clampStep(stepQuery));
+    }
+  }, [stepQuery]);
+
+  // Client-only hydration of localStorage draft & backend paper (avoids SSR mismatch)
+  useEffect(() => {
+    if (localChecked) {
+      if (!isNew && existingPaper && !draft) {
+        setDraft({
+          ...existingPaper,
+          instructions: [...existingPaper.instructions],
+          questionIds: [...existingPaper.questionIds],
+        });
+      }
+      return;
+    }
+
+    const local = readLocalBuilderDraft(rawId);
+    if (local?.paper) {
+      setDraft({
+        ...local.paper,
+        instructions: [...(local.paper.instructions ?? [])],
+        questionIds: [...(local.paper.questionIds ?? [])],
+      });
+      if (!(stepQuery >= 1 && stepQuery <= 4) && local.step) {
+        setCurrentStep(clampStep(local.step));
+      }
+      setRestoredFromLocal(true);
+      setLocalChecked(true);
+      return;
+    }
+
+    if (isNew) {
+      setDraft(
+        createBlankTestPaper(
+          courseSubCategories.Engineering[0] ??
+            testCategories.Engineering[0] ??
+            ""
+        )
+      );
+      setLocalChecked(true);
+      return;
+    }
+
+    if (existingPaper) {
       setDraft({
         ...existingPaper,
         instructions: [...existingPaper.instructions],
         questionIds: [...existingPaper.questionIds],
       });
+      setLocalChecked(true);
+    } else if (authHydrated) {
+      setLocalChecked(true);
     }
-  }, [isNew, existingPaper, draft]);
+  }, [
+    localChecked,
+    rawId,
+    isNew,
+    existingPaper,
+    draft,
+    stepQuery,
+    authHydrated,
+    courseSubCategories,
+    testCategories,
+  ]);
 
+  // Auto-persist unsaved builder state to localStorage after initial hydration check
+  useEffect(() => {
+    if (!draft || !localChecked) return;
+    writeLocalBuilderDraft(rawId, {
+      paper: draft,
+      step: currentStep,
+      updatedAt: new Date().toISOString(),
+    });
+  }, [draft, currentStep, rawId, localChecked]);
+
+  // Step 1 controls
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
   const [newInstruction, setNewInstruction] = useState("");
-  const [rightMode, setRightMode] = useState<
-    "none" | "add" | "csv" | "library"
-  >("none");
-  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(
-    null
-  );
 
-  // Library picker filters
-  const [libSearch, setLibSearch] = useState("");
-  const [libSubject, setLibSubject] = useState("All");
+  // Step 2 controls
+  const [customSubjectInput, setCustomSubjectInput] = useState("");
 
+  // Save/status state
   const [saving, setSaving] = useState(false);
+  const [openingSubject, setOpeningSubject] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<{
-    type: "success" | "error";
+    type: "success" | "error" | "info";
     text: string;
   } | null>(null);
 
@@ -136,41 +204,90 @@ export default function AdminTestPaperBuilderPage() {
     [attachedQuestions]
   );
 
-  const subjectBreakdown = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const q of attachedQuestions) {
-      const sub = q.subject || "General";
-      counts[sub] = (counts[sub] || 0) + 1;
-    }
-    return Object.entries(counts);
-  }, [attachedQuestions]);
-
-  const librarySubjects = useMemo(
-    () =>
-      Array.from(
-        new Set(questions.map((q) => q.subject.trim()).filter(Boolean))
-      ).sort(),
-    [questions]
+  const selectedSubjects = useMemo(
+    () => (draft ? parseSubjectList(draft.subject) : []),
+    [draft]
   );
 
-  const filteredLibraryQuestions = useMemo(() => {
-    const q = libSearch.trim().toLowerCase();
-    return questions.filter((item) => {
-      const matchSub = libSubject === "All" || item.subject === libSubject;
-      const matchQuery =
-        !q ||
-        item.questionText.toLowerCase().includes(q) ||
-        item.topic.toLowerCase().includes(q) ||
-        item.subject.toLowerCase().includes(q);
-      return matchSub && matchQuery;
-    });
-  }, [questions, libSubject, libSearch]);
+  const knownSubjects = useMemo(
+    () => collectKnownSubjects(testPapers, questions, selectedSubjects),
+    [testPapers, questions, selectedSubjects]
+  );
+
+  const subjectStatsMap = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        label: string;
+        count: number;
+        marks: number;
+        easy: number;
+        moderate: number;
+        hard: number;
+      }
+    >();
+    for (const sub of selectedSubjects) {
+      map.set(sub.toLowerCase(), {
+        label: sub,
+        count: 0,
+        marks: 0,
+        easy: 0,
+        moderate: 0,
+        hard: 0,
+      });
+    }
+    for (const q of attachedQuestions) {
+      const subLabel = q.subject.trim() || "General";
+      const key = subLabel.toLowerCase();
+      const existing = map.get(key) ?? {
+        label: subLabel,
+        count: 0,
+        marks: 0,
+        easy: 0,
+        moderate: 0,
+        hard: 0,
+      };
+      existing.count += 1;
+      existing.marks += q.marks || 0;
+      if (q.difficulty === "Easy") existing.easy += 1;
+      else if (q.difficulty === "Hard") existing.hard += 1;
+      else existing.moderate += 1;
+      map.set(key, existing);
+    }
+    return map;
+  }, [selectedSubjects, attachedQuestions]);
+
+  // Any attached questions whose subject wasn't listed in Step 2 yet
+  const extraAttachedSubjects = useMemo(() => {
+    const selectedKeys = new Set(selectedSubjects.map((s) => s.toLowerCase()));
+    const extras: string[] = [];
+    for (const [key, entry] of subjectStatsMap.entries()) {
+      if (!selectedKeys.has(key) && entry.count > 0) {
+        extras.push(entry.label);
+      }
+    }
+    return extras;
+  }, [selectedSubjects, subjectStatsMap]);
 
   if (!isNew && !draft) {
+    if (!authHydrated || !localChecked) {
+      return (
+        <AdminShell
+          title="Test Paper Builder"
+          subtitle="Loading test paper details..."
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm font-semibold text-[#5C6B7F] flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-[#0D5EF4]" />
+            <span>Loading test paper...</span>
+          </div>
+        </AdminShell>
+      );
+    }
+
     return (
       <AdminShell
         title="Test Paper Builder"
-        subtitle="Configure exam details and manage questions in one workspace."
+        subtitle="Multi-step test paper wizard and subject-wise question studio."
       >
         <div className="space-y-6">
           <Link
@@ -194,28 +311,129 @@ export default function AdminTestPaperBuilderPage() {
 
   if (!draft) return null;
 
-  const toggleLibraryQuestion = (qid: string) => {
-    const exists = draft.questionIds.includes(qid);
-    const nextIds = exists
-      ? draft.questionIds.filter((id) => id !== qid)
-      : [...draft.questionIds, qid];
-    setDraft({ ...draft, questionIds: nextIds });
+  const mappedCourseCat = mapTestCatToCourseCat(draft.mainCategory);
+  const catList = Array.from(
+    new Map(
+      [
+        ...(courseSubCategories[mappedCourseCat] || []),
+        ...(testCategories[draft.mainCategory] || []),
+        draft.examCategory.trim(),
+      ]
+        .filter(Boolean)
+        .map((c) => [c.toLowerCase(), c])
+    ).values()
+  );
+
+  const persistPaper = async (publishState: boolean): Promise<TestPaper | null> => {
+    if (!draft.title.trim()) {
+      setStatusBanner({
+        type: "error",
+        text: "Please enter a Test Paper Title in Step 1 before saving.",
+      });
+      setCurrentStep(1);
+      return null;
+    }
+
+    if (publishState && attachedQuestions.length === 0) {
+      setStatusBanner({
+        type: "error",
+        text: "Add at least 1 question before publishing live, or click Save Draft.",
+      });
+      return null;
+    }
+
+    setSaving(true);
+    setStatusBanner(null);
+
+    const resolvedSlug = buildAutoSlug(draft.slug.trim() || draft.title);
+    const resolvedSubject =
+      serializeSubjectList(selectedSubjects) ||
+      Array.from(subjectStatsMap.values())
+        .filter((s) => s.count > 0)
+        .map((s) => s.label)
+        .join(", ") ||
+      "General";
+
+    try {
+      const saved = await upsertTestPaperAsync({
+        ...draft,
+        slug: resolvedSlug,
+        subject: resolvedSubject,
+        price: draft.isFree ? 0 : draft.price,
+        isPublished: publishState,
+        totalQuestions: attachedQuestions.length,
+        maxMarks: totalMarks,
+      });
+
+      clearLocalBuilderDraft(rawId);
+      clearLocalBuilderDraft(saved.id);
+      setRestoredFromLocal(false);
+      setDraft({
+        ...saved,
+        instructions: [...saved.instructions],
+        questionIds: [...saved.questionIds],
+      });
+
+      setStatusBanner({
+        type: "success",
+        text: publishState
+          ? "Test paper published live successfully!"
+          : "Draft saved safely. You can continue editing anytime.",
+      });
+
+      if (isNew && saved.id !== "new") {
+        router.replace(
+          `/admin/tests/${encodeURIComponent(saved.id)}?step=${currentStep}`
+        );
+      }
+
+      return saved;
+    } catch (err) {
+      setStatusBanner({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Unable to save test paper right now.",
+      });
+      return null;
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const moveQuestion = (index: number, direction: -1 | 1) => {
-    const targetIdx = index + direction;
-    if (targetIdx < 0 || targetIdx >= draft.questionIds.length) return;
-    const nextIds = [...draft.questionIds];
-    const [moved] = nextIds.splice(index, 1);
-    nextIds.splice(targetIdx, 0, moved);
-    setDraft({ ...draft, questionIds: nextIds });
-  };
-
-  const removeQuestionFromPaper = (qid: string) => {
-    setDraft({
-      ...draft,
-      questionIds: draft.questionIds.filter((id) => id !== qid),
+  const handleDiscardLocalDraft = () => {
+    clearLocalBuilderDraft(rawId);
+    setRestoredFromLocal(false);
+    if (isNew) {
+      setDraft(
+        createBlankTestPaper(
+          courseSubCategories.Engineering[0] ??
+            testCategories.Engineering[0] ??
+            ""
+        )
+      );
+    } else if (existingPaper) {
+      setDraft({
+        ...existingPaper,
+        instructions: [...existingPaper.instructions],
+        questionIds: [...existingPaper.questionIds],
+      });
+    }
+    setStatusBanner({
+      type: "info",
+      text: "Local unsaved changes discarded.",
     });
+  };
+
+  const handleSaveNewCategory = () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    addTestCategory(draft.mainCategory, trimmed);
+    addCourseSubCategory(mapTestCatToCourseCat(draft.mainCategory), trimmed);
+    setDraft({ ...draft, examCategory: trimmed });
+    setNewCategoryName("");
+    setAddingCategory(false);
   };
 
   const addInstructionLine = () => {
@@ -228,136 +446,168 @@ export default function AdminTestPaperBuilderPage() {
     setNewInstruction("");
   };
 
-  const handleSavePaper = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const toggleSubjectChip = (subject: string) => {
+    const key = subject.toLowerCase();
+    const exists = selectedSubjects.some((s) => s.toLowerCase() === key);
+    const nextList = exists
+      ? selectedSubjects.filter((s) => s.toLowerCase() !== key)
+      : [...selectedSubjects, subject];
+    setDraft({ ...draft, subject: serializeSubjectList(nextList) });
+  };
+
+  const handleAddCustomSubject = () => {
+    const formatted = normalizeSubjectLabel(customSubjectInput);
+    if (!formatted) return;
+    const key = formatted.toLowerCase();
+    if (!selectedSubjects.some((s) => s.toLowerCase() === key)) {
+      const existingCanonical = knownSubjects.find(
+        (k) => k.toLowerCase() === key
+      );
+      setDraft({
+        ...draft,
+        subject: serializeSubjectList([
+          ...selectedSubjects,
+          existingCanonical || formatted,
+        ]),
+      });
+    }
+    setCustomSubjectInput("");
+  };
+
+  const moveSubjectOrder = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= selectedSubjects.length) return;
+    const next = [...selectedSubjects];
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved);
+    setDraft({ ...draft, subject: serializeSubjectList(next) });
+  };
+
+  const goToStep = (next: WizardStep) => {
+    if (next > 1 && !draft.title.trim()) {
+      setStatusBanner({
+        type: "error",
+        text: "Please enter a Test Title in Step 1 first.",
+      });
+      setCurrentStep(1);
+      return;
+    }
+    setStatusBanner(null);
+    setCurrentStep(next);
+  };
+
+  const handleOpenSubjectStudio = async (subjectName: string) => {
     if (!draft.title.trim()) {
       setStatusBanner({
         type: "error",
-        text: "Please enter a Test Paper Title before saving.",
+        text: "Please enter a Test Title before opening subject question studio.",
       });
+      setCurrentStep(1);
       return;
     }
 
-    setSaving(true);
+    setOpeningSubject(subjectName);
     setStatusBanner(null);
 
-    const resolvedSlug =
-      draft.slug.trim() ||
-      draft.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, "");
-
-    const resolvedSubject =
-      draft.subject.trim() ||
-      subjectBreakdown.map(([sub]) => sub).join(", ") ||
-      "General";
-
     try {
-      const saved = await upsertTestPaperAsync({
-        ...draft,
-        slug: resolvedSlug,
-        subject: resolvedSubject,
-        price: draft.isFree ? 0 : draft.price,
-        totalQuestions: attachedQuestions.length,
-        maxMarks: totalMarks,
-      });
-      setDraft({
-        ...saved,
-        instructions: [...saved.instructions],
-        questionIds: [...saved.questionIds],
-      });
-      setStatusBanner({
-        type: "success",
-        text: "Test paper and attached questions saved.",
-      });
-      if (isNew && saved.id !== "new") {
-        router.replace(`/admin/tests/${encodeURIComponent(saved.id)}`);
+      // Save current draft to backend first so paper UUID and selected subjects are synced
+      let targetId = draft.id;
+      const needsSync =
+        isNew ||
+        !existingPaper ||
+        existingPaper.title !== draft.title ||
+        existingPaper.subject !== draft.subject ||
+        existingPaper.examCategory !== draft.examCategory;
+
+      if (needsSync) {
+        const saved = await upsertTestPaperAsync({
+          ...draft,
+          slug: buildAutoSlug(draft.slug.trim() || draft.title),
+          subject: serializeSubjectList(selectedSubjects) || draft.subject,
+          price: draft.isFree ? 0 : draft.price,
+          totalQuestions: attachedQuestions.length,
+          maxMarks: totalMarks,
+        });
+        clearLocalBuilderDraft(rawId);
+        clearLocalBuilderDraft(saved.id);
+        targetId = saved.id;
       }
+
+      router.push(
+        `/admin/tests/${encodeURIComponent(targetId)}/subjects/${encodeURIComponent(subjectName)}`
+      );
     } catch (err) {
       setStatusBanner({
         type: "error",
         text:
           err instanceof Error
             ? err.message
-            : "Unable to save test paper right now.",
+            : "Could not save draft before opening subject workspace.",
       });
-    } finally {
-      setSaving(false);
+      setOpeningSubject(null);
     }
   };
 
-  const catList = testCategories[draft.mainCategory] || [];
-  const canQuickAddCat =
-    draft.examCategory.trim() !== "" &&
-    !catList.includes(draft.examCategory.trim());
+  const allStep3Subjects = [...selectedSubjects, ...extraAttachedSubjects];
 
   return (
     <AdminShell
       title={isNew ? "Create Test Paper" : draft.title || "Test Paper Builder"}
-      subtitle="Configure paper settings on the left and author, import, or pick questions directly on the right."
+      subtitle="Step-by-step test setup, consistent subject tagging, draft workflow, and per-subject question authoring."
     >
-      <form onSubmit={handleSavePaper} className="space-y-6">
-        {/* Top Action Bar */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              href="/admin/tests"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B1C39] hover:text-[#0D5EF4] bg-[#F3F6FA] px-3.5 py-2 rounded-full transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>All Tests &amp; Series</span>
-            </Link>
+      <div className="space-y-5 max-w-6xl">
+        {/* Shared 4-Step Wizard Header + Draft/Publish Controls */}
+        <TestBuilderStepper
+          currentStep={currentStep}
+          onStepChange={goToStep}
+          isPublished={draft.isPublished}
+          isNew={isNew}
+          slug={draft.slug}
+          questionCount={attachedQuestions.length}
+          totalMarks={totalMarks}
+          durationMinutes={draft.durationMinutes}
+          saving={saving}
+          onSaveDraft={() => void persistPaper(false)}
+          onPublish={() => void persistPaper(true)}
+        />
 
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-              <span className="px-3 py-1 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
-                {attachedQuestions.length} Question(s)
-              </span>
-              <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700">
-                {totalMarks} Total Marks
-              </span>
-              <span className="px-3 py-1 rounded-full bg-slate-100 text-[#5C6B7F]">
-                {draft.durationMinutes} min
+        {/* Local Draft Restored Indicator */}
+        {restoredFromLocal && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-amber-900">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Unsaved draft changes restored automatically from your browser.
               </span>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {!isNew && draft.slug && draft.isPublished && (
-              <Link
-                href={`/test-papers/${draft.slug}`}
-                target="_blank"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D5EF4] bg-[#EFF7FF] hover:bg-blue-100 px-4 py-2.5 rounded-full transition-colors"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Preview Exam</span>
-              </Link>
-            )}
             <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-xs sm:text-sm font-bold px-6 py-2.5 rounded-full shadow-sm transition-colors"
+              type="button"
+              onClick={handleDiscardLocalDraft}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 text-[11px] font-bold"
             >
-              {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Save className="w-4 h-4" />
-              )}
-              <span>{saving ? "Saving..." : "Save Test Paper"}</span>
+              <RotateCcw className="w-3 h-3" />
+              <span>Discard Local Draft</span>
             </button>
           </div>
-        </div>
+        )}
 
+        {/* Action Status Banner */}
         {statusBanner && (
           <div
             className={`rounded-2xl border px-5 py-3.5 flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold ${
               statusBanner.type === "success"
                 ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                : "bg-rose-50 border-rose-200 text-rose-700"
+                : statusBanner.type === "info"
+                  ? "bg-[#EFF7FF] border-blue-200 text-[#0B1C39]"
+                  : "bg-rose-50 border-rose-200 text-rose-700"
             }`}
           >
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {statusBanner.type === "error" ? (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
               <span>{statusBanner.text}</span>
             </div>
             <button
@@ -370,681 +620,1003 @@ export default function AdminTestPaperBuilderPage() {
           </div>
         )}
 
-        {/* Main 2-Column Builder */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LEFT PANEL: Paper Metadata, Pricing, Instructions & Summary */}
-          <div className="lg:col-span-4 space-y-5">
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-[#0B1C39] pb-2.5 border-b border-slate-100">
-                Paper Configuration
-              </h2>
-
+        {/* ============================================================
+            STEP 1: PAPER SETUP & EXAM CATEGORY DROPDOWN
+           ============================================================ */}
+        {currentStep === 1 && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
               <div>
-                <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                  Test Title *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={draft.title}
-                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                  placeholder="e.g., JEE Main 2026 Full Mock #1"
-                  className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2 text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
-                />
+                  <h2 className="text-base sm:text-lg font-bold text-[#0B1C39]">
+                    Step 1: Paper Configuration &amp; Exam Categories
+                  </h2>
+                  <p className="text-xs text-[#5C6B7F]">
+                    Configure test details, choose Exam Category (Engineering, Medical, Other) &amp; Sub-Category, set duration, and define rules.
+                  </p>
               </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                  URL Slug (auto if blank)
-                </label>
-                <input
-                  type="text"
-                  value={draft.slug}
-                  onChange={(e) => setDraft({ ...draft, slug: e.target.value })}
-                  placeholder="e.g., jee-main-2026-mock-1"
-                  className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2 text-xs sm:text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                    Stream
-                  </label>
-                  <select
-                    value={draft.mainCategory}
-                    onChange={(e) => {
-                      const mc = e.target.value as
-                        | "Engineering"
-                        | "Medical"
-                        | "Other";
-                      setDraft({
-                        ...draft,
-                        mainCategory: mc,
-                        examCategory: testCategories[mc]?.[0] ?? "",
-                      });
-                    }}
-                    className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-xs sm:text-sm font-semibold text-[#0B1C39]"
-                  >
-                    <option value="Engineering">Engineering</option>
-                    <option value="Medical">Medical</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                    Difficulty
-                  </label>
-                  <select
-                    value={draft.difficulty}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        difficulty: e.target.value as TestDifficulty,
-                      })
-                    }
-                    className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-xs sm:text-sm font-semibold text-[#0B1C39]"
-                  >
-                    <option value="Easy">Easy</option>
-                    <option value="Moderate">Moderate</option>
-                    <option value="Hard">Hard</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                  Exam Category
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    list="builder-exam-cat-list"
-                    value={draft.examCategory}
-                    onChange={(e) =>
-                      setDraft({ ...draft, examCategory: e.target.value })
-                    }
-                    placeholder="Select or type category..."
-                    className="flex-1 rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-xs sm:text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
-                  />
-                  {canQuickAddCat && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        addTestCategory(draft.mainCategory, draft.examCategory)
-                      }
-                      className="px-3 py-2 rounded-xl bg-[#EFF7FF] text-[#0D5EF4] text-xs font-bold hover:bg-blue-100 shrink-0"
-                    >
-                      + Save
-                    </button>
-                  )}
-                </div>
-                <datalist id="builder-exam-cat-list">
-                  {catList.map((c) => (
-                    <option key={c} value={c} />
-                  ))}
-                </datalist>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                  Subject(s)
-                </label>
-                <input
-                  type="text"
-                  value={draft.subject}
-                  onChange={(e) =>
-                    setDraft({ ...draft, subject: e.target.value })
-                  }
-                  placeholder="Auto-filled from questions if blank"
-                  className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2 text-xs sm:text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                    Duration (min)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={draft.durationMinutes}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        durationMinutes: Number(e.target.value) || 15,
-                      })
-                    }
-                    className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-sm text-[#0B1C39]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#5C6B7F] mb-1">
-                    Exam Year
-                  </label>
-                  <input
-                    type="text"
-                    value={draft.examYear}
-                    onChange={(e) =>
-                      setDraft({ ...draft, examYear: e.target.value })
-                    }
-                    className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-sm text-[#0B1C39]"
-                  />
-                </div>
-              </div>
-
-              {/* Pricing & Visibility */}
-              <div className="rounded-xl bg-[#FAFCFF] border border-slate-200/80 p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#0B1C39] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={draft.isFree}
-                      onChange={(e) =>
-                        setDraft({ ...draft, isFree: e.target.checked })
-                      }
-                      className="w-4 h-4 accent-[#0D5EF4]"
-                    />
-                    <span>Free Mock Test</span>
-                  </label>
-
-                  {!draft.isFree && (
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold text-[#5C6B7F]">₹</span>
-                      <input
-                        type="number"
-                        min={1}
-                        value={draft.price}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            price: Number(e.target.value) || 0,
-                          })
-                        }
-                        className="w-24 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-sm font-bold text-[#0B1C39]"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-4 pt-2 border-t border-slate-200/70 text-xs font-semibold">
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={draft.isPublished}
-                      onChange={(e) =>
-                        setDraft({ ...draft, isPublished: e.target.checked })
-                      }
-                      className="accent-[#0D5EF4]"
-                    />
-                    <span>Published</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(draft.isFeatured)}
-                      onChange={(e) =>
-                        setDraft({ ...draft, isFeatured: e.target.checked })
-                      }
-                      className="accent-[#0D5EF4]"
-                    />
-                    <span>Featured</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(draft.isArchived)}
-                      onChange={(e) =>
-                        setDraft({ ...draft, isArchived: e.target.checked })
-                      }
-                      className="accent-[#0D5EF4]"
-                    />
-                    <span>Archived</span>
-                  </label>
-                </div>
-              </div>
+              <span className="text-xs font-bold text-[#0D5EF4] bg-[#EFF7FF] px-3 py-1 rounded-full">
+                {draft.isPublished ? "Status: Published" : "Status: Draft"}
+              </span>
             </div>
 
-            {/* Subject Breakdown Summary */}
-            {subjectBreakdown.length > 0 && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5C6B7F]">
-                  Subject Breakdown
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {subjectBreakdown.map(([sub, count]) => (
-                    <span
-                      key={sub}
-                      className="text-xs font-bold bg-[#EFF7FF] text-[#0D5EF4] px-3 py-1 rounded-full"
-                    >
-                      {sub}: {count}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Instructions Editor */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5C6B7F]">
-                  Exam Instructions ({draft.instructions.length})
-                </h3>
-                {draft.instructions.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft({
-                        ...draft,
-                        instructions: [...STANDARD_INSTRUCTIONS],
-                      })
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left Column: Core Fields */}
+              <div className="lg:col-span-7 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#5C6B7F] mb-1.5">
+                    Test Paper Title *
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.title}
+                    onChange={(e) =>
+                      setDraft({ ...draft, title: e.target.value })
                     }
-                    className="text-[11px] font-bold text-[#0D5EF4] hover:underline"
-                  >
-                    + Fill Default Rules
-                  </button>
-                )}
-              </div>
+                    placeholder="e.g., JEE Main 2026 Full Mock Test #1"
+                    className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2.5 text-sm font-medium text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                  />
+                </div>
 
-              <div className="space-y-2">
-                {draft.instructions.map((inst, i) => (
-                  <div
-                    key={i}
-                    className="flex items-start justify-between gap-2 rounded-xl bg-[#FAFCFF] border border-slate-100 px-3 py-2 text-xs text-[#0B1C39]"
-                  >
-                    <span>{inst}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
+                <div>
+                  <label className="block text-xs font-bold text-[#5C6B7F] mb-1.5">
+                    URL Slug (auto-generated from title if blank)
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.slug}
+                    onChange={(e) =>
+                      setDraft({ ...draft, slug: e.target.value })
+                    }
+                    placeholder="e.g., jee-main-2026-full-mock-1"
+                    className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2.5 text-xs sm:text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-[#5C6B7F] mb-1.5">
+                      Exam Category *
+                    </label>
+                    <select
+                      value={draft.mainCategory}
+                      onChange={(e) => {
+                        const mc = e.target.value as
+                          | "Engineering"
+                          | "Medical"
+                          | "Other";
+                        const mappedMc = mapTestCatToCourseCat(mc);
                         setDraft({
                           ...draft,
-                          instructions: draft.instructions.filter(
-                            (_, idx) => idx !== i
+                          mainCategory: mc,
+                          examCategory:
+                            courseSubCategories[mappedMc]?.[0] ??
+                            testCategories[mc]?.[0] ??
+                            "",
+                        });
+                        setAddingCategory(false);
+                      }}
+                      className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                    >
+                      <option value="Engineering">Engineering</option>
+                      <option value="Medical">Medical</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#5C6B7F] mb-1.5">
+                      Exam Sub-Category *
+                    </label>
+                    {!addingCategory ? (
+                      <div className="flex gap-2">
+                        <select
+                          value={draft.examCategory}
+                          onChange={(e) => {
+                            if (e.target.value === "__new__") {
+                              setAddingCategory(true);
+                            } else {
+                              setDraft({
+                                ...draft,
+                                examCategory: e.target.value,
+                              });
+                            }
+                          }}
+                          className="flex-1 rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                        >
+                          <option value="">Select Sub-Category...</option>
+                          {catList.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                          <option value="__new__">
+                            + Add New Sub-Category...
+                          </option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => setAddingCategory(true)}
+                          title="Create new exam sub-category"
+                          className="px-3 rounded-xl bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-xs font-bold shrink-0"
+                        >
+                          <FolderPlus className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={newCategoryName}
+                          onChange={(e) => setNewCategoryName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleSaveNewCategory();
+                            }
+                          }}
+                          placeholder={`New ${draft.mainCategory} sub-category...`}
+                          className="flex-1 rounded-xl bg-white border-2 border-[#0D5EF4] px-3 py-2 text-sm text-[#0B1C39] focus:outline-none"
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveNewCategory}
+                          className="px-3.5 py-2 rounded-xl bg-[#0D5EF4] text-white text-xs font-bold shrink-0"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddingCategory(false);
+                            setNewCategoryName("");
+                          }}
+                          className="px-2.5 py-2 rounded-xl bg-slate-100 text-[#5C6B7F] text-xs font-bold shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-[#5C6B7F] mb-1.5">
+                      Difficulty
+                    </label>
+                    <select
+                      value={draft.difficulty}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          difficulty: e.target.value as TestDifficulty,
+                        })
+                      }
+                      className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2.5 text-sm font-semibold text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                    >
+                      <option value="Easy">Easy</option>
+                      <option value="Moderate">Moderate</option>
+                      <option value="Hard">Hard</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#5C6B7F] mb-1.5">
+                      Duration (minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={draft.durationMinutes}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          durationMinutes: Math.max(
+                            1,
+                            Number(e.target.value) || 30
                           ),
                         })
                       }
-                      className="text-slate-400 hover:text-rose-600 shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                      className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2.5 text-sm font-semibold text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                    />
                   </div>
-                ))}
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#5C6B7F] mb-1.5">
+                      Exam Year
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.examYear}
+                      onChange={(e) =>
+                        setDraft({ ...draft, examYear: e.target.value })
+                      }
+                      placeholder="2026"
+                      className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2.5 text-sm font-semibold text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Pricing & Flags */}
+                <div className="rounded-xl bg-[#FAFCFF] border border-slate-200 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#0B1C39] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.isFree}
+                        onChange={(e) =>
+                          setDraft({ ...draft, isFree: e.target.checked })
+                        }
+                        className="w-4 h-4 accent-[#0D5EF4]"
+                      />
+                      <span>Free Mock Test (No payment required)</span>
+                    </label>
+
+                    {!draft.isFree && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-[#5C6B7F]">
+                          Price ₹
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={draft.price}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              price: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-28 rounded-lg bg-white border border-slate-200 px-3 py-1.5 text-sm font-bold text-[#0B1C39]"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-5 pt-2.5 border-t border-slate-200/70 text-xs font-semibold text-[#0B1C39]">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draft.isFeatured)}
+                        onChange={(e) =>
+                          setDraft({ ...draft, isFeatured: e.target.checked })
+                        }
+                        className="accent-[#0D5EF4]"
+                      />
+                      <span>Mark as Featured Mock Test</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draft.isArchived)}
+                        onChange={(e) =>
+                          setDraft({ ...draft, isArchived: e.target.checked })
+                        }
+                        className="accent-[#0D5EF4]"
+                      />
+                      <span>Archived</span>
+                    </label>
+                  </div>
+                </div>
               </div>
 
-              <div className="flex gap-2">
+              {/* Right Column: Exam Instructions */}
+              <div className="lg:col-span-5">
+                <div className="rounded-2xl bg-[#FAFCFF] border border-slate-200 p-4 sm:p-5 space-y-3 h-full flex flex-col">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#5C6B7F]">
+                      Exam Instructions ({draft.instructions.length})
+                    </h3>
+                    {draft.instructions.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            instructions: [...STANDARD_TEST_INSTRUCTIONS],
+                          })
+                        }
+                        className="text-[11px] font-bold text-[#0D5EF4] hover:underline"
+                      >
+                        + Fill Standard Rules
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-2 flex-1 max-h-72 overflow-y-auto clean-scrollbar pr-1">
+                    {draft.instructions.length === 0 ? (
+                      <p className="text-xs text-[#5C6B7F] py-6 text-center">
+                        No instructions yet. Add custom exam guidelines below or fill standard rules.
+                      </p>
+                    ) : (
+                      draft.instructions.map((inst, i) => (
+                        <div
+                          key={i}
+                          className="flex items-start justify-between gap-2.5 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-[#0B1C39]"
+                        >
+                          <span className="font-bold text-[#0D5EF4] shrink-0">
+                            {i + 1}.
+                          </span>
+                          <span className="flex-1 leading-relaxed">{inst}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraft({
+                                ...draft,
+                                instructions: draft.instructions.filter(
+                                  (_, idx) => idx !== i
+                                ),
+                              })
+                            }
+                            className="text-slate-400 hover:text-rose-600 shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="flex gap-2 pt-2 border-t border-slate-200">
+                    <input
+                      type="text"
+                      value={newInstruction}
+                      onChange={(e) => setNewInstruction(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addInstructionLine();
+                        }
+                      }}
+                      placeholder="Add exam instruction..."
+                      className="flex-1 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs text-[#0B1C39] focus:border-[#0D5EF4] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={addInstructionLine}
+                      className="px-3.5 py-2 rounded-xl bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-xs font-bold shrink-0"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Step 1 Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void persistPaper(false)}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F6FA] hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39]"
+              >
+                <Save className="w-4 h-4" />
+                <span>Save as Draft</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => goToStep(2)}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+              >
+                <span>Next: Select Subjects</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================
+            STEP 2: SELECT & DEFINE SUBJECTS (CONSISTENT TAGS)
+           ============================================================ */}
+        {currentStep === 2 && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-[#0B1C39]">
+                  Step 2: Choose Subjects for This Test Paper
+                </h2>
+                <p className="text-xs text-[#5C6B7F]">
+                  Pick subjects consistently from your backend subject pool or add a new subject chip. You&apos;ll author questions per subject in Step 3.
+                </p>
+              </div>
+              <span className="text-xs font-bold text-[#0D5EF4] bg-[#EFF7FF] px-3 py-1 rounded-full">
+                {selectedSubjects.length} Selected
+              </span>
+            </div>
+
+            {/* Add Custom Subject Input */}
+            <div className="rounded-2xl bg-[#FAFCFF] border border-slate-200 p-4 sm:p-5 space-y-3">
+              <label className="block text-xs font-bold text-[#5C6B7F]">
+                Add a Subject to This Test Paper
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2.5">
                 <input
                   type="text"
-                  value={newInstruction}
-                  onChange={(e) => setNewInstruction(e.target.value)}
+                  value={customSubjectInput}
+                  onChange={(e) => setCustomSubjectInput(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      addInstructionLine();
+                      handleAddCustomSubject();
                     }
                   }}
-                  placeholder="Add an exam instruction..."
-                  className="flex-1 rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-xs text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                  placeholder="Type subject name (e.g. Physics, Organic Chemistry, Aptitude)..."
+                  className="flex-1 rounded-xl bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-[#0B1C39] focus:border-[#0D5EF4] focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={addInstructionLine}
-                  className="px-3.5 py-2 rounded-xl bg-[#EFF7FF] text-[#0D5EF4] text-xs font-bold hover:bg-blue-100"
+                  onClick={handleAddCustomSubject}
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold shrink-0"
                 >
-                  Add
+                  <Plus className="w-4 h-4" />
+                  <span>Add Subject</span>
                 </button>
               </div>
-            </div>
-          </div>
 
-          {/* RIGHT PANEL: Questions Directly Inside This Paper */}
-          <div className="lg:col-span-8 space-y-5">
-            {/* Questions Toolbar */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-[#0B1C39]">
-                  Questions in This Paper ({attachedQuestions.length})
-                </h2>
-                <p className="text-xs text-[#5C6B7F]">
-                  Author MCQs, bulk upload CSV, or reuse from Question Library directly here.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingQuestionId(null);
-                    setRightMode(rightMode === "add" ? "none" : "add");
-                  }}
-                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2.5 rounded-full transition-colors ${
-                    rightMode === "add"
-                      ? "bg-[#0B1C39] text-white"
-                      : "bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white"
-                  }`}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Question</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingQuestionId(null);
-                    setRightMode(rightMode === "csv" ? "none" : "csv");
-                  }}
-                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2.5 rounded-full transition-colors ${
-                    rightMode === "csv"
-                      ? "bg-[#0B1C39] text-white"
-                      : "bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4]"
-                  }`}
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Import CSV</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingQuestionId(null);
-                    setRightMode(rightMode === "library" ? "none" : "library");
-                  }}
-                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2.5 rounded-full transition-colors ${
-                    rightMode === "library"
-                      ? "bg-[#0B1C39] text-white"
-                      : "bg-[#F3F6FA] hover:bg-slate-200 text-[#0B1C39]"
-                  }`}
-                >
-                  <Library className="w-3.5 h-3.5" />
-                  <span>Pick from Library ({questions.length})</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Inline Add Question Card */}
-            {rightMode === "add" && (
-              <QuestionEditorCard
-                allowAddAnother
-                defaultSubject={
-                  draft.mainCategory === "Medical" ? "Biology" : "Physics"
-                }
-                submitLabel="Save & Attach to Paper"
-                onCancel={() => setRightMode("none")}
-                onSave={async (q, addAnother) => {
-                  const saved = await upsertQuestionAsync(q);
-                  setDraft((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          questionIds: prev.questionIds.includes(saved.id)
-                            ? prev.questionIds
-                            : [...prev.questionIds, saved.id],
-                        }
-                      : prev
-                  );
-                  if (!addAnother) {
-                    setRightMode("none");
-                  }
-                }}
-              />
-            )}
-
-            {/* Inline Bulk CSV Import */}
-            {rightMode === "csv" && (
-              <CsvImportPanel
-                actionLabel="Import & Attach to Paper"
-                onClose={() => setRightMode("none")}
-                onImport={async (parsed) => {
-                  const savedList = await bulkImportQuestionsAsync(parsed);
-                  const newIds = savedList.map((item) => item.id);
-                  setDraft((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          questionIds: Array.from(
-                            new Set([...prev.questionIds, ...newIds])
-                          ),
-                        }
-                      : prev
-                  );
-                  setRightMode("none");
-                }}
-              />
-            )}
-
-            {/* Inline Reusable Library Picker */}
-            {rightMode === "library" && (
-              <div className="bg-white rounded-2xl border-2 border-[#0D5EF4]/25 p-5 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                  <div>
-                    <h4 className="text-sm sm:text-base font-bold text-[#0B1C39]">
-                      Pick Questions from Library
-                    </h4>
-                    <p className="text-xs text-[#5C6B7F]">
-                      Click any question below to attach or detach it from this paper.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setRightMode("none")}
-                    className="p-1.5 rounded-full text-slate-400 hover:bg-slate-100 hover:text-[#0B1C39]"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <div className="relative flex-1">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={libSearch}
-                      onChange={(e) => setLibSearch(e.target.value)}
-                      placeholder="Search questions by keyword or topic..."
-                      className="w-full rounded-full bg-[#F3F6FA] border border-slate-200 pl-9 pr-4 py-2 text-xs sm:text-sm focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
-                    />
-                  </div>
-                  <select
-                    value={libSubject}
-                    onChange={(e) => setLibSubject(e.target.value)}
-                    className="rounded-xl bg-[#F3F6FA] border border-slate-200 px-3 py-2 text-xs font-semibold text-[#0B1C39]"
-                  >
-                    <option value="All">All Subjects</option>
-                    {librarySubjects.map((sub) => (
-                      <option key={sub} value={sub}>
-                        {sub}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="max-h-72 overflow-y-auto clean-scrollbar space-y-2 pr-1">
-                  {filteredLibraryQuestions.length === 0 ? (
-                    <p className="text-xs text-[#5C6B7F] text-center py-6">
-                      No matching questions in the library. Use{" "}
-                      <strong>+ Add Question</strong> or{" "}
-                      <strong>Import CSV</strong> above!
-                    </p>
-                  ) : (
-                    filteredLibraryQuestions.map((q) => {
-                      const attached = draft.questionIds.includes(q.id);
+              {/* Dynamic Available Subjects Chips from Backend */}
+              <div className="pt-2 space-y-2">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-[#5C6B7F]">
+                  Existing Subjects from Your Platform ({knownSubjects.length})
+                </span>
+                {knownSubjects.length === 0 ? (
+                  <p className="text-xs text-[#5C6B7F]">
+                    No prior subjects found in existing tests or questions yet — type your first subject above to add it!
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {knownSubjects.map((sub) => {
+                      const active = selectedSubjects.some(
+                        (s) => s.toLowerCase() === sub.toLowerCase()
+                      );
                       return (
                         <button
-                          key={q.id}
+                          key={sub}
                           type="button"
-                          onClick={() => toggleLibraryQuestion(q.id)}
-                          className={`w-full text-left rounded-xl border p-3 flex items-start justify-between gap-3 transition-colors ${
-                            attached
-                              ? "bg-[#EFF7FF] border-[#0D5EF4]"
-                              : "bg-[#FAFCFF] border-slate-200 hover:border-slate-300"
+                          onClick={() => toggleSubjectChip(sub)}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold border transition-all ${
+                            active
+                              ? "bg-[#0D5EF4] border-[#0D5EF4] text-white shadow-xs"
+                              : "bg-white border-slate-200 text-[#0B1C39] hover:border-[#0D5EF4] hover:text-[#0D5EF4]"
                           }`}
                         >
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                              <span className="text-[#0D5EF4]">{q.subject}</span>
-                              <span className="text-[#5C6B7F]">• {q.topic}</span>
-                              <span className="text-[#5C6B7F]">
-                                • +{q.marks}/-{q.negativeMarks}
-                              </span>
-                            </div>
-                            <p className="text-xs sm:text-sm font-semibold text-[#0B1C39] line-clamp-2">
-                              {q.questionText}
-                            </p>
-                          </div>
-                          <span
-                            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-1 ${
-                              attached
-                                ? "bg-[#0D5EF4] text-white"
-                                : "bg-white border border-slate-300 text-transparent"
-                            }`}
-                          >
+                          {active ? (
                             <Check className="w-3.5 h-3.5" />
-                          </span>
+                          ) : (
+                            <Plus className="w-3.5 h-3.5 opacity-70" />
+                          )}
+                          <span>{sub}</span>
                         </button>
                       );
-                    })
-                  )}
-                </div>
+                    })}
+                  </div>
+                )}
               </div>
-            )}
+            </div>
 
-            {/* Attached Questions List */}
-            {attachedQuestions.length === 0 ? (
-              <EmptyState
-                icon={FileQuestion}
-                title="No questions in this test paper yet"
-                description="Add your first MCQ question directly above, upload a CSV file, or pick existing questions from your Question Library."
-                action={{
-                  label: "+ Add First Question",
-                  onClick: () => setRightMode("add"),
-                }}
-              />
-            ) : (
-              <div className="space-y-3.5">
-                {attachedQuestions.map((q, idx) => {
-                  const isEditingThis = editingQuestionId === q.id;
-                  if (isEditingThis) {
+            {/* Ordered Selected Subjects */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5C6B7F]">
+                  Selected Subjects Order (Shown as Exam Tabs)
+                </h3>
+                <span className="text-[11px] text-[#5C6B7F]">
+                  Reorder tabs or remove subjects before authoring questions
+                </span>
+              </div>
+
+              {selectedSubjects.length === 0 ? (
+                <EmptyState
+                  icon={Tag}
+                  title="No subjects added to this test paper yet"
+                  description="Select one or more subjects above, or type a new subject name to begin."
+                />
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {selectedSubjects.map((sub, idx) => {
+                    const stats = subjectStatsMap.get(sub.toLowerCase());
+                    const qCount = stats?.count ?? 0;
                     return (
-                      <QuestionEditorCard
-                        key={q.id}
-                        initialQuestion={q}
-                        submitLabel="Update Question"
-                        onCancel={() => setEditingQuestionId(null)}
-                        onSave={async (updated) => {
-                          const saved = await upsertQuestionAsync(updated);
-                          if (saved.id !== q.id) {
-                            setDraft((prev) =>
-                              prev
-                                ? {
-                                    ...prev,
-                                    questionIds: prev.questionIds.map((id) =>
-                                      id === q.id ? saved.id : id
-                                    ),
-                                  }
-                                : prev
-                            );
-                          }
-                          setEditingQuestionId(null);
-                        }}
-                      />
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={q.id}
-                      className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                          <span className="bg-[#0D5EF4] text-white px-2.5 py-0.5 rounded-full">
-                            Q{idx + 1}
-                          </span>
-                          <span className="bg-[#EFF7FF] text-[#0D5EF4] px-2.5 py-0.5 rounded-full">
-                            {q.subject} • {q.topic}
-                          </span>
-                          <span className="bg-slate-100 text-[#5C6B7F] px-2.5 py-0.5 rounded-full">
-                            {q.difficulty} (+{q.marks} / -{q.negativeMarks})
-                          </span>
+                      <div
+                        key={sub}
+                        className="rounded-2xl border border-slate-200 bg-white p-4 flex items-center justify-between gap-3 shadow-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="w-6 h-6 rounded-full bg-[#EFF7FF] text-[#0D5EF4] text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <span className="text-sm font-bold text-[#0B1C39] truncate">
+                              {sub}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#5C6B7F] mt-1 pl-8">
+                            {qCount} question(s) added
+                          </p>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             disabled={idx === 0}
-                            onClick={() => moveQuestion(idx, -1)}
-                            title="Move up"
+                            onClick={() => moveSubjectOrder(idx, -1)}
+                            title="Move left / up"
                             className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0B1C39] disabled:opacity-35"
                           >
                             <ArrowUp className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
-                            disabled={idx === attachedQuestions.length - 1}
-                            onClick={() => moveQuestion(idx, 1)}
-                            title="Move down"
+                            disabled={idx === selectedSubjects.length - 1}
+                            onClick={() => moveSubjectOrder(idx, 1)}
+                            title="Move right / down"
                             className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0B1C39] disabled:opacity-35"
                           >
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setRightMode("none");
-                              setEditingQuestionId(q.id);
-                            }}
-                            className="inline-flex items-center gap-1 text-xs font-bold text-[#0D5EF4] bg-[#EFF7FF] hover:bg-blue-100 px-3 py-1.5 rounded-full"
+                            onClick={() => toggleSubjectChip(sub)}
+                            title="Remove subject"
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600"
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removeQuestionFromPaper(q.id)}
-                            title="Remove from this test paper"
-                            className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 rounded-full"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
-                      <p className="text-sm font-bold text-[#0B1C39]">
-                        {q.questionText}
-                      </p>
+            {/* Step 2 Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => goToStep(1)}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F6FA] hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39]"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back to Paper Setup</span>
+              </button>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
-                        {q.options.map((opt, optIdx) => (
-                          <div
-                            key={optIdx}
-                            className={`px-3 py-2 rounded-lg border ${
-                              optIdx === q.correctOptionIndex
-                                ? "bg-emerald-50 border-emerald-300 font-bold text-emerald-900"
-                                : "bg-[#FAFCFF] border-slate-200 text-[#5C6B7F]"
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void persistPaper(false)}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F6FA] hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39]"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>Save Draft</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedSubjects.length === 0) {
+                      setStatusBanner({
+                        type: "error",
+                        text: "Please add at least one subject before moving to Subject Question Authoring.",
+                      });
+                      return;
+                    }
+                    goToStep(3);
+                  }}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+                >
+                  <span>Next: Subject Questions Hub</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================
+            STEP 3: SUBJECT-WISE QUESTION HUB
+           ============================================================ */}
+        {currentStep === 3 && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-[#0B1C39]">
+                  Step 3: Subject-Wise Question Studio
+                </h2>
+                <p className="text-xs text-[#5C6B7F]">
+                  Select a subject below to open its dedicated question workspace — author MCQs, upload CSV, or pick from your library with the subject pre-locked.
+                </p>
+              </div>
+              <span className="text-xs font-bold text-[#0D5EF4] bg-[#EFF7FF] px-3 py-1 rounded-full">
+                {attachedQuestions.length} Total Questions • {totalMarks} Marks
+              </span>
+            </div>
+
+            {allStep3Subjects.length === 0 ? (
+              <EmptyState
+                icon={BookOpen}
+                title="No subjects selected for this test paper"
+                description="Go back to Step 2 and select or add the subjects you want to include in this test paper."
+                action={{
+                  label: "← Go to Step 2: Select Subjects",
+                  onClick: () => setCurrentStep(2),
+                }}
+              />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {allStep3Subjects.map((sub, idx) => {
+                  const stats = subjectStatsMap.get(sub.toLowerCase()) ?? {
+                    label: sub,
+                    count: 0,
+                    marks: 0,
+                    easy: 0,
+                    moderate: 0,
+                    hard: 0,
+                  };
+                  const isBusy = openingSubject === sub;
+                  const hasQuestions = stats.count > 0;
+                  const isUnlistedExtra =
+                    !selectedSubjects.some(
+                      (s) => s.toLowerCase() === sub.toLowerCase()
+                    );
+
+                  return (
+                    <div
+                      key={sub}
+                      className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-all ${
+                        hasQuestions
+                          ? "bg-white border-emerald-200 shadow-xs"
+                          : "bg-[#FAFCFF] border-slate-200"
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#5C6B7F]">
+                              {isUnlistedExtra
+                                ? "Attached Question Subject"
+                                : `Subject ${idx + 1}`}
+                            </span>
+                            <h3 className="text-base font-bold text-[#0B1C39] mt-0.5">
+                              {sub}
+                            </h3>
+                          </div>
+                          <span
+                            className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                              hasQuestions
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-amber-50 text-amber-800"
                             }`}
                           >
-                            ({String.fromCharCode(65 + optIdx)}) {opt}
+                            {hasQuestions ? `${stats.count} Qs Ready` : "Pending"}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="rounded-xl bg-[#F3F6FA] px-3 py-2">
+                            <span className="text-[#5C6B7F] block text-[11px]">
+                              Questions
+                            </span>
+                            <span className="font-bold text-[#0B1C39] text-sm">
+                              {stats.count}
+                            </span>
                           </div>
-                        ))}
+                          <div className="rounded-xl bg-[#F3F6FA] px-3 py-2">
+                            <span className="text-[#5C6B7F] block text-[11px]">
+                              Max Marks
+                            </span>
+                            <span className="font-bold text-[#0B1C39] text-sm">
+                              {stats.marks}
+                            </span>
+                          </div>
+                        </div>
+
+                        {hasQuestions && (
+                          <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-[#5C6B7F]">
+                            {stats.easy > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                                Easy: {stats.easy}
+                              </span>
+                            )}
+                            {stats.moderate > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800">
+                                Moderate: {stats.moderate}
+                              </span>
+                            )}
+                            {stats.hard > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700">
+                                Hard: {stats.hard}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
-                      {q.explanation && (
-                        <p className="text-xs text-[#5C6B7F]">
-                          <strong className="text-[#0B1C39]">
-                            Explanation:
-                          </strong>{" "}
-                          {q.explanation}
-                        </p>
-                      )}
+                      <button
+                        type="button"
+                        disabled={Boolean(openingSubject)}
+                        onClick={() => void handleOpenSubjectStudio(sub)}
+                        className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold transition-colors disabled:opacity-60 ${
+                          hasQuestions
+                            ? "bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white"
+                            : "bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white shadow-xs"
+                        }`}
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Layers className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {isBusy
+                            ? "Opening Workspace..."
+                            : hasQuestions
+                              ? `Manage ${sub} Questions`
+                              : `Add ${sub} Questions`}
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   );
                 })}
               </div>
             )}
+
+            {/* Step 3 Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => goToStep(2)}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F6FA] hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39]"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back to Subjects</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => goToStep(4)}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+              >
+                <span>Next: Review &amp; Publish</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-        </div>
-      </form>
+        )}
+
+        {/* ============================================================
+            STEP 4: FINAL REVIEW, SAVE AS DRAFT OR PUBLISH LIVE
+           ============================================================ */}
+        {currentStep === 4 && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-[#0B1C39]">
+                  Step 4: Final Review, Draft &amp; Publish
+                </h2>
+                <p className="text-xs text-[#5C6B7F]">
+                  Verify subject counts, total marks, and exam configuration before publishing live to students.
+                </p>
+              </div>
+              <span
+                className={`text-xs font-bold px-3 py-1 rounded-full ${
+                  draft.isPublished
+                    ? "bg-emerald-50 text-emerald-700"
+                    : "bg-amber-50 text-amber-800"
+                }`}
+              >
+                {draft.isPublished ? "Currently Published" : "Currently Draft"}
+              </span>
+            </div>
+
+            {attachedQuestions.length === 0 && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 font-semibold">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    This paper currently has 0 questions. Save it as a Draft now or go back to Step 3 to add subject questions before publishing.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCurrentStep(3)}
+                  className="px-3.5 py-1.5 rounded-full bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100"
+                >
+                  Open Step 3
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Metadata Summary */}
+              <div className="lg:col-span-5 rounded-2xl bg-[#FAFCFF] border border-slate-200 p-5 space-y-3 text-xs sm:text-sm">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#5C6B7F]">
+                  Paper Summary
+                </h3>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#5C6B7F]">Title</span>
+                    <span className="font-bold text-[#0B1C39] text-right">
+                      {draft.title || "—"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#5C6B7F]">Category &amp; Sub-Category</span>
+                    <span className="font-bold text-[#0D5EF4] text-right">
+                      {draft.mainCategory} • {draft.examCategory || "Unassigned"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#5C6B7F]">Duration</span>
+                    <span className="font-bold text-[#0B1C39]">
+                      {draft.durationMinutes} min
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#5C6B7F]">Difficulty &amp; Year</span>
+                    <span className="font-bold text-[#0B1C39]">
+                      {draft.difficulty} • {draft.examYear}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#5C6B7F]">Pricing</span>
+                    <span className="font-bold text-[#0B1C39]">
+                      {draft.isFree ? "Free Mock Test" : `₹${draft.price}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#5C6B7F]">Instructions</span>
+                    <span className="font-bold text-[#0B1C39]">
+                      {draft.instructions.length} rule(s)
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Subject Breakdown Table */}
+              <div className="lg:col-span-7 rounded-2xl border border-slate-200 overflow-hidden">
+                <div className="bg-[#FAFCFF] px-5 py-3 border-b border-slate-200 flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#5C6B7F]">
+                    Subject-Wise Breakdown
+                  </h3>
+                  <span className="text-xs font-bold text-[#0B1C39]">
+                    {attachedQuestions.length} Questions • {totalMarks} Marks
+                  </span>
+                </div>
+                {allStep3Subjects.length === 0 ? (
+                  <p className="text-xs text-[#5C6B7F] p-5 text-center">
+                    No subjects configured yet.
+                  </p>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[#5C6B7F]">
+                      <tr>
+                        <th className="py-2.5 px-4">Subject</th>
+                        <th className="py-2.5 px-4">Questions</th>
+                        <th className="py-2.5 px-4">Total Marks</th>
+                        <th className="py-2.5 px-4 text-right">Edit</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {allStep3Subjects.map((sub) => {
+                        const s = subjectStatsMap.get(sub.toLowerCase());
+                        const count = s?.count ?? 0;
+                        return (
+                          <tr key={sub}>
+                            <td className="py-3 px-4 font-bold text-[#0B1C39]">
+                              {sub}
+                            </td>
+                            <td className="py-3 px-4">
+                              <span
+                                className={`font-bold px-2.5 py-0.5 rounded-full ${
+                                  count > 0
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-800"
+                                }`}
+                              >
+                                {count} Qs
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-[#5C6B7F]">
+                              {s?.marks ?? 0} Marks
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <button
+                                type="button"
+                                onClick={() => void handleOpenSubjectStudio(sub)}
+                                className="text-xs font-bold text-[#0D5EF4] hover:underline"
+                              >
+                                Manage →
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+
+            {/* Step 4 Footer Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => goToStep(3)}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F6FA] hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39]"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back to Subject Hub</span>
+              </button>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {!isNew && draft.slug && draft.isPublished && (
+                  <Link
+                    href={`/test-papers/${draft.slug}`}
+                    target="_blank"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-xs sm:text-sm font-bold"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Preview Exam</span>
+                  </Link>
+                )}
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void persistPaper(false)}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F6FA] hover:bg-slate-200 disabled:opacity-60 text-xs sm:text-sm font-bold text-[#0B1C39]"
+                >
+                  {saving ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Save className="w-4 h-4" />
+                  )}
+                  <span>Save as Draft</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void persistPaper(true)}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+                >
+                  {saving ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Send className="w-4 h-4" />
+                  )}
+                  <span>
+                    {draft.isPublished ? "Save & Update Live" : "Save & Publish Live"}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </AdminShell>
+  );
+}
+
+export default function AdminTestPaperBuilderPage() {
+  return (
+    <Suspense
+      fallback={
+        <AdminShell
+          title="Test Paper Builder"
+          subtitle="Loading multi-step builder..."
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm font-semibold text-[#5C6B7F]">
+            Loading Test Paper Builder...
+          </div>
+        </AdminShell>
+      }
+    >
+      <AdminTestPaperWizardInner />
+    </Suspense>
   );
 }
