@@ -1,10 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Award, Layers, Search, ShoppingBag, Sparkles } from "lucide-react";
-import PageBanner from "@/components/sections/PageBanner";
-import SectionHeading from "@/components/sections/SectionHeading";
+import {
+  Award,
+  BookOpen,
+  ChevronRight,
+  Layers,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  X,
+} from "lucide-react";
 import TestPaperCard from "@/components/tests/TestPaperCard";
 import EmptyState from "@/components/ui/EmptyState";
 import {
@@ -17,7 +25,13 @@ const MAIN_FILTERS = ["All", "Engineering", "Medical", "Other"] as const;
 
 export default function TestPapersPage() {
   const router = useRouter();
-  const { testPapers, testCategories, testSeries, addToCart } = usePlatform();
+  const {
+    testPapers,
+    testCategories,
+    courseSubCategories,
+    testSeries,
+    addToCart,
+  } = usePlatform();
 
   const [mainFilter, setMainFilter] =
     useState<(typeof MAIN_FILTERS)[number]>("All");
@@ -27,122 +41,212 @@ export default function TestPapersPage() {
   );
   const [searchQuery, setSearchQuery] = useState("");
 
-  const publishedTests = testPapers.filter(
-    (t) => t.isPublished && !t.isArchived
+  const publishedTests = useMemo(
+    () => testPapers.filter((t) => t.isPublished && !t.isArchived),
+    [testPapers]
   );
 
-  const freeTests = publishedTests.filter((t) => t.isFree);
+  const freeCount = useMemo(
+    () => publishedTests.filter((t) => t.isFree).length,
+    [publishedTests]
+  );
 
-  const publishedBundles = testSeries.filter((b) => b.isPublished);
+  const publishedBundles = useMemo(
+    () => testSeries.filter((b) => b.isPublished),
+    [testSeries]
+  );
 
-  const subCategoryOptions =
-    mainFilter === "All" ? [] : testCategories[mainFilter] || [];
+  const subCategoryOptions = useMemo(() => {
+    if (mainFilter === "All") return [];
+    const courseKey = mainFilter === "Other" ? "Technical" : mainFilter;
+    const fromTests = publishedTests
+      .filter((t) => t.mainCategory === mainFilter && t.examCategory.trim())
+      .map((t) => t.examCategory.trim());
+    const merged = [
+      ...fromTests,
+      ...(testCategories[mainFilter] || []),
+      ...(courseSubCategories[courseKey] || []),
+    ];
+    return Array.from(
+      new Map(merged.filter(Boolean).map((c) => [c.toLowerCase(), c])).values()
+    );
+  }, [mainFilter, publishedTests, testCategories, courseSubCategories]);
 
-  const filteredTests = publishedTests.filter((t) => {
-    const matchesMain =
-      mainFilter === "All" || t.mainCategory === mainFilter;
-    const matchesSub = subFilter === "All" || t.examCategory === subFilter;
-    const matchesPrice =
-      pricingFilter === "all" ||
-      (pricingFilter === "free" && t.isFree) ||
-      (pricingFilter === "paid" && !t.isFree);
+  const filteredTests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      t.title.toLowerCase().includes(q) ||
-      t.examCategory.toLowerCase().includes(q) ||
-      t.subject.toLowerCase().includes(q);
-    return matchesMain && matchesSub && matchesPrice && matchesSearch;
-  });
+    return publishedTests.filter((t) => {
+      const matchesMain =
+        mainFilter === "All" || t.mainCategory === mainFilter;
+      const matchesSub =
+        subFilter === "All" ||
+        t.examCategory.trim().toLowerCase() === subFilter.trim().toLowerCase();
+      const matchesPrice =
+        pricingFilter === "all" ||
+        (pricingFilter === "free" && t.isFree) ||
+        (pricingFilter === "paid" && !t.isFree);
+      const matchesSearch =
+        !q ||
+        t.title.toLowerCase().includes(q) ||
+        t.examCategory.toLowerCase().includes(q) ||
+        t.subject.toLowerCase().includes(q);
+      return matchesMain && matchesSub && matchesPrice && matchesSearch;
+    });
+  }, [publishedTests, mainFilter, subFilter, pricingFilter, searchQuery]);
+
+  const hasActiveFilters =
+    mainFilter !== "All" ||
+    subFilter !== "All" ||
+    pricingFilter !== "all" ||
+    searchQuery.trim() !== "";
+
+  const resetFilters = () => {
+    setMainFilter("All");
+    setSubFilter("All");
+    setPricingFilter("all");
+    setSearchQuery("");
+  };
 
   return (
-    <>
-      <PageBanner
-        title="Test Papers & Online Mock Tests"
-        breadcrumbLabel="Test Papers"
-        subtitle="Practice with free diagnostic sample tests, previous-year papers, and exam-aligned Engineering & Medical mock series."
-      />
+    <div className="min-h-screen bg-[#F5F8FD]">
+      {/* Unified Page Header */}
+      <section className="bg-white border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-7">
+          <nav
+            aria-label="Breadcrumb"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5C6B7F]"
+          >
+            <Link href="/" className="text-[#0D5EF4] hover:underline">
+              Home
+            </Link>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+            <span className="text-[#0B1C39]">Test Papers &amp; Mock Tests</span>
+          </nav>
 
-      {/* Free Sample Mock Tests Highlight */}
-      <section className="py-12 md:py-16 bg-white border-b border-slate-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+          <div className="mt-2 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
-              <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Free Access — No Payment Required</span>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1C39] tracking-tight">
+                Online Mock Tests &amp; Practice Papers
+              </h1>
+              <p className="mt-1 text-xs sm:text-sm text-[#5C6B7F] max-w-2xl">
+                Full-screen CBT interface with live timer, question palette, negative marking &amp; instant step-by-step solutions.
               </p>
-              <h2 className="mt-2 text-2xl sm:text-3xl font-bold text-[#0B1C39]">
-                Featured Free Sample Mock Tests
-              </h2>
             </div>
-            <p className="text-xs sm:text-sm text-[#5C6B7F]">
-              Attempt immediately with timer, question palette &amp; instant score analysis
-            </p>
-          </div>
 
-          {freeTests.length === 0 ? (
-            <EmptyState
-              compact
-              icon={Sparkles}
-              title="No free sample mock tests available right now"
-              description="Free diagnostic sample papers will appear here once published."
-            />
-          ) : (
-            <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {freeTests.map((test) => (
-                <StaggerItem key={test.id}>
-                  <TestPaperCard test={test} />
-                </StaggerItem>
-              ))}
-            </StaggerContainer>
-          )}
+            {/* Live Catalog Summary Pills */}
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="rounded-xl bg-[#F5F8FD] border border-slate-200/80 px-3.5 py-2 flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#0D5EF4]" />
+                <div className="leading-tight">
+                  <span className="block text-xs font-extrabold text-[#0B1C39]">
+                    {publishedTests.length}
+                  </span>
+                  <span className="block text-[10px] font-semibold text-[#5C6B7F]">
+                    Live Tests
+                  </span>
+                </div>
+              </div>
+
+              {freeCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPricingFilter(pricingFilter === "free" ? "all" : "free")
+                  }
+                  className={`rounded-xl border px-3.5 py-2 flex items-center gap-2 transition-colors ${
+                    pricingFilter === "free"
+                      ? "bg-emerald-600 border-emerald-600 text-white"
+                      : "bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100"
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <div className="leading-tight text-left">
+                    <span className="block text-xs font-extrabold">
+                      {freeCount} Free
+                    </span>
+                    <span className="block text-[10px] font-semibold opacity-85">
+                      Sample Mocks
+                    </span>
+                  </div>
+                </button>
+              )}
+
+              {publishedBundles.length > 0 && (
+                <a
+                  href="#test-series-bundles"
+                  className="rounded-xl bg-[#EFF7FF] border border-blue-200 px-3.5 py-2 flex items-center gap-2 text-[#0D5EF4] hover:bg-blue-100 transition-colors"
+                >
+                  <Award className="w-4 h-4" />
+                  <div className="leading-tight text-left">
+                    <span className="block text-xs font-extrabold">
+                      {publishedBundles.length} Series
+                    </span>
+                    <span className="block text-[10px] font-semibold">
+                      Bundles
+                    </span>
+                  </div>
+                </a>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Full Test Paper Catalog */}
-      <section className="py-14 md:py-18 bg-[#FAFCFF]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-          <SectionHeading
-            eyebrow="Complete Test Catalog"
-            title="Previous Year Papers & Subject Mock Tests"
-            highlight="Mock Tests"
-          />
-
-          {/* Filter Bar */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex flex-wrap gap-2">
-                {MAIN_FILTERS.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => {
-                      setMainFilter(cat);
-                      setSubFilter("All");
-                    }}
-                    className={`px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition-all ${
-                      mainFilter === cat
-                        ? "bg-[#0D5EF4] text-white"
-                        : "bg-[#F3F6FA] text-[#0B1C39] hover:bg-slate-200"
-                    }`}
-                  >
-                    {cat === "All" ? "All Categories" : cat}
-                  </button>
-                ))}
+      {/* Main Catalog Area */}
+      <section className="py-7 sm:py-9">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          {/* Sleek Filter Toolbar */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs space-y-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+              {/* Exam Categories */}
+              <div className="flex flex-wrap items-center gap-2">
+                {MAIN_FILTERS.map((cat) => {
+                  const count =
+                    cat === "All"
+                      ? publishedTests.length
+                      : publishedTests.filter((t) => t.mainCategory === cat)
+                          .length;
+                  const active = mainFilter === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setMainFilter(cat);
+                        setSubFilter("All");
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                        active
+                          ? "bg-[#0D5EF4] text-white shadow-xs"
+                          : "bg-[#F4F7FB] text-[#0B1C39] hover:bg-slate-200/80"
+                      }`}
+                    >
+                      <span>{cat === "All" ? "All Categories" : cat}</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                          active
+                            ? "bg-white/20 text-white"
+                            : "bg-white text-[#5C6B7F]"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="inline-flex rounded-full bg-[#F3F6FA] p-1 text-xs font-bold">
+              {/* Pricing Segmented Control + Search */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="inline-flex rounded-xl bg-[#F4F7FB] p-1 text-xs font-bold border border-slate-200/70">
                   {(["all", "free", "paid"] as const).map((p) => (
                     <button
                       key={p}
                       type="button"
                       onClick={() => setPricingFilter(p)}
-                      className={`px-3.5 py-1.5 rounded-full capitalize transition-colors ${
+                      className={`px-3 py-1.5 rounded-lg capitalize transition-colors ${
                         pricingFilter === p
-                          ? "bg-white text-[#0D5EF4] shadow-sm"
-                          : "text-[#5C6B7F]"
+                          ? "bg-white text-[#0D5EF4] shadow-xs"
+                          : "text-[#5C6B7F] hover:text-[#0B1C39]"
                       }`}
                     >
                       {p}
@@ -150,41 +254,55 @@ export default function TestPapersPage() {
                   ))}
                 </div>
 
-                <div className="relative w-full sm:w-64">
+                <div className="relative flex-1 sm:w-64 sm:flex-initial">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search JEE, NEET, BITSAT..."
-                    className="w-full rounded-full bg-[#F3F6FA] border border-slate-200 pl-9 pr-4 py-2 text-xs sm:text-sm focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                    placeholder="Search test, exam, or subject..."
+                    className="w-full rounded-xl bg-[#F4F7FB] border border-slate-200 pl-9 pr-8 py-2 text-xs sm:text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#0B1C39]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
 
+            {/* Sub-Category Chips when a Main Category is Selected */}
             {subCategoryOptions.length > 0 && (
-              <div className="pt-3 border-t border-slate-100 flex flex-wrap gap-2">
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#5C6B7F] mr-1">
+                  Sub-Category:
+                </span>
                 <button
                   type="button"
                   onClick={() => setSubFilter("All")}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
                     subFilter === "All"
-                      ? "bg-[#EFF7FF] text-[#0D5EF4] border border-[#0D5EF4]"
-                      : "bg-slate-100 text-[#5C6B7F]"
+                      ? "bg-[#EFF7FF] text-[#0D5EF4] border border-[#0D5EF4]/40"
+                      : "bg-slate-100 text-[#5C6B7F] hover:bg-slate-200"
                   }`}
                 >
-                  All {mainFilter} Papers
+                  All {mainFilter}
                 </button>
                 {subCategoryOptions.map((sub) => (
                   <button
                     key={sub}
                     type="button"
                     onClick={() => setSubFilter(sub)}
-                    className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                      subFilter === sub
-                        ? "bg-[#EFF7FF] text-[#0D5EF4] border border-[#0D5EF4]"
-                        : "bg-slate-100 text-[#5C6B7F]"
+                    className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                      subFilter.toLowerCase() === sub.toLowerCase()
+                        ? "bg-[#EFF7FF] text-[#0D5EF4] border border-[#0D5EF4]/40"
+                        : "bg-slate-100 text-[#5C6B7F] hover:bg-slate-200"
                     }`}
                   >
                     {sub}
@@ -194,25 +312,52 @@ export default function TestPapersPage() {
             )}
           </div>
 
+          {/* Results Count / Clear Filter Row */}
+          {publishedTests.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#5C6B7F] px-1">
+              <span>
+                Showing{" "}
+                <strong className="text-[#0B1C39]">{filteredTests.length}</strong>{" "}
+                of {publishedTests.length} mock test paper(s)
+              </span>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 text-[#0D5EF4] font-bold hover:underline"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Reset Filters</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Test Papers Grid */}
           {filteredTests.length === 0 ? (
             <EmptyState
               icon={Layers}
               title={
                 publishedTests.length === 0
                   ? "No test papers available right now"
-                  : "No test papers match your filter"
+                  : "No test papers match your filters"
               }
               description={
                 publishedTests.length === 0
                   ? "Previous-year papers and mock tests will appear here once published."
-                  : "Try resetting your category, pricing filter, or search query."
+                  : "Try clearing your search or switching category and pricing filters."
+              }
+              action={
+                hasActiveFilters
+                  ? { label: "Reset All Filters", onClick: resetFilters }
+                  : undefined
               }
             />
           ) : (
             <StaggerContainer
               key={`${mainFilter}-${subFilter}-${pricingFilter}`}
               immediate
-              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6"
             >
               {filteredTests.map((test) => (
                 <StaggerItem key={test.id}>
@@ -224,57 +369,62 @@ export default function TestPapersPage() {
         </div>
       </section>
 
-      {/* Bundled Test Series */}
-      <section className="py-16 bg-white border-t border-slate-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <SectionHeading
-            eyebrow="Bundled Test Series"
-            title="Multi-Exam Test Series Bundles"
-            highlight="Test Series"
-          />
-
-          {publishedBundles.length === 0 ? (
-            <div className="mt-10">
-              <EmptyState
-                compact
-                icon={Award}
-                title="No test series bundles available right now"
-                description="Multi-exam mock test bundles will be listed here once published."
-              />
+      {/* Bundled Test Series (shown cleanly when bundles are published) */}
+      {publishedBundles.length > 0 && (
+        <section
+          id="test-series-bundles"
+          className="py-12 bg-white border-t border-slate-200/80"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0D5EF4] bg-[#EFF7FF] px-3 py-1 rounded-full">
+                  <Award className="w-3.5 h-3.5" />
+                  <span>Combo Packs</span>
+                </span>
+                <h2 className="mt-2 text-xl sm:text-2xl font-extrabold text-[#0B1C39]">
+                  Multi-Exam Test Series Bundles
+                </h2>
+              </div>
+              <p className="text-xs sm:text-sm text-[#5C6B7F]">
+                Save more when unlocking multiple full-length mock tests together.
+              </p>
             </div>
-          ) : (
-            <StaggerContainer className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-7">
+
+            <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {publishedBundles.map((bundle) => (
                 <StaggerItem
                   key={bundle.id}
-                  className="theme-card rounded-2xl p-7 flex flex-col justify-between bg-gradient-to-br from-white to-[#F7FAFF] h-full"
+                  className="rounded-2xl border border-slate-200/90 p-6 flex flex-col justify-between bg-gradient-to-br from-white to-[#F7FAFF] shadow-xs hover:shadow-md transition-shadow h-full"
                 >
                   <div>
-                    <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center justify-between gap-2 mb-3">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
                         <Award className="w-3.5 h-3.5" />
                         <span>{bundle.category} Test Series</span>
                       </span>
                       <span className="text-xs font-semibold text-[#5C6B7F]">
-                        {bundle.testPaperIds.length} Paid Papers Included
+                        {bundle.testPaperIds.length} Papers Included
                       </span>
                     </div>
-                    <h3 className="text-xl font-bold text-[#0B1C39]">
+                    <h3 className="text-lg sm:text-xl font-bold text-[#0B1C39]">
                       {bundle.title}
                     </h3>
-                    <p className="mt-2 text-sm text-[#5C6B7F]">
+                    <p className="mt-1.5 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
                       {bundle.description}
                     </p>
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-slate-200 flex items-center justify-between gap-4">
+                  <div className="mt-6 pt-4 border-t border-slate-200/80 flex items-center justify-between gap-4">
                     <div className="flex items-baseline gap-2">
                       <span className="text-2xl font-extrabold text-[#0B1C39]">
                         ₹{bundle.discountedPrice}
                       </span>
-                      <span className="text-sm text-slate-400 line-through">
-                        ₹{bundle.originalPrice}
-                      </span>
+                      {bundle.originalPrice > bundle.discountedPrice && (
+                        <span className="text-sm text-slate-400 line-through">
+                          ₹{bundle.originalPrice}
+                        </span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -287,18 +437,18 @@ export default function TestPapersPage() {
                         });
                         router.push("/checkout");
                       }}
-                      className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
+                      className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-xs transition-colors"
                     >
                       <ShoppingBag className="w-4 h-4" />
-                      <span>Buy Bundle</span>
+                      <span>Unlock Bundle</span>
                     </button>
                   </div>
                 </StaggerItem>
               ))}
             </StaggerContainer>
-          )}
-        </div>
-      </section>
-    </>
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
