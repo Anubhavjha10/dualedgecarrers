@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
@@ -9,6 +10,7 @@ import {
   CreditCard,
   Loader2,
   LogIn,
+  ShieldAlert,
   ShoppingBag,
   Tag,
   Trash2,
@@ -96,12 +98,14 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
 }
 
 export default function CheckoutPage() {
+  const router = useRouter();
   const {
     cart,
     removeFromCart,
     coupons,
     currentUser,
     authHydrated,
+    logout,
     studentProfile,
     recordVerifiedRazorpayOrder,
   } = usePlatform();
@@ -169,9 +173,11 @@ export default function CheckoutPage() {
 
   const handleRazorpayCheckout = async () => {
     if (cart.length === 0 || isProcessing) return;
-    if (!currentUser) {
+    if (!currentUser || currentUser.role !== "student") {
       setCheckoutError(
-        "Please sign in or create a student account before paying so your purchased tests & courses stay linked to your account."
+        currentUser?.role === "admin"
+          ? "Admin accounts cannot make purchases. Please switch to a Student account."
+          : "Please sign in or create a student account before paying so your purchased tests & courses stay linked to your account."
       );
       return;
     }
@@ -530,6 +536,35 @@ export default function CheckoutPage() {
                       </Link>
                     </div>
                   </div>
+                ) : currentUser.role !== "student" ? (
+                  <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+                      <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
+                      <span>Signed in as Admin — Student Account Required</span>
+                    </div>
+                    <p className="text-xs text-amber-900 leading-relaxed">
+                      Only student accounts can purchase test papers, courses, or packages. Your cart items are saved — switch to a student login to pay.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          logout();
+                          router.push("/login?redirect=%2Fcheckout");
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>Switch to Student Login</span>
+                      </button>
+                      <Link
+                        href="/admin/dashboard"
+                        className="inline-flex items-center justify-center gap-1.5 bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
+                      >
+                        <span>Back to Admin Panel</span>
+                      </Link>
+                    </div>
+                  </div>
                 ) : (
                   <div className="space-y-3">
                     <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-950">
@@ -549,7 +584,36 @@ export default function CheckoutPage() {
                           <Loader2 className="w-4 h-4 animate-spin" />
                           <span>Processing Checkout...</span>
                         </>
-                      ) : (
+                      ) : currentUser.role !== "student" ? (
+                  <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+                      <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
+                      <span>Signed in as Admin — Student Account Required</span>
+                    </div>
+                    <p className="text-xs text-amber-900 leading-relaxed">
+                      Only student accounts can purchase test papers, courses, or packages. Your cart items are saved — switch to a student login to pay.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          logout();
+                          router.push("/login?redirect=%2Fcheckout");
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>Switch to Student Login</span>
+                      </button>
+                      <Link
+                        href="/admin/dashboard"
+                        className="inline-flex items-center justify-center gap-1.5 bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
+                      >
+                        <span>Back to Admin Panel</span>
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
                         <>
                           <CreditCard className="w-4 h-4" />
                           <span>

@@ -40,6 +40,7 @@ import {
   type BackendAcademicRecordResponse,
   type BackendApplicationServiceResponse,
   type BackendCourseSubCategoryResponse,
+  type BackendOrderResponse,
   type BackendStudentProfileResponse,
   type BackendUserRole,
   type UpsertStudentProfilePayload,
@@ -48,6 +49,7 @@ import {
   createStudentApplicationApi,
   deleteAcademicRecordApi,
   getAcademicRecordsApi,
+  getAllOrdersApi,
   getApplicationServicesApi,
   getApplicationsByStudentApi,
   getCurrentUserApi,
@@ -402,9 +404,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             getCourseSubCategoriesApi(),
           ]);
           setInquiries(backendEnquiries.map(mapBackendEnquiryToFrontend));
-          setStudents(
-            backendStudents.map((stu) => mapBackendUserToFrontend(stu))
+          const mappedStudents = backendStudents.map((stu) =>
+            mapBackendUserToFrontend(stu)
           );
+          setStudents(mappedStudents);
           setCoupons(backendCoupons.map(mapBackendCouponToFrontend));
           setQuestions(backendQuestions.map(mapBackendQuestionToFrontend));
           const mappedPapers = backendPapers.map(mapBackendTestPaperToFrontend);
@@ -428,6 +431,65 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           setPackages(backendPackages.map(mapBackendCoursePackageToFrontend));
           setCourseSubCategoryItems(backendSubCats);
           setCourseSubCategories(mapBackendSubCategoriesToRecord(backendSubCats));
+
+          // Hydrate Orders & Payments for Admin Panel
+          const studentNameMap = new Map(
+            mappedStudents.map((s) => [s.id, s.fullName || s.email || s.mobile])
+          );
+          const localAdminOrders: Order[] = [];
+          if (typeof window !== "undefined") {
+            try {
+              for (let i = 0; i < window.localStorage.length; i += 1) {
+                const k = window.localStorage.key(i);
+                if (k && k.startsWith("dualedge_orders_v1_")) {
+                  const parsed = JSON.parse(
+                    window.localStorage.getItem(k) || "[]"
+                  ) as Order[];
+                  if (Array.isArray(parsed)) localAdminOrders.push(...parsed);
+                }
+              }
+            } catch {
+              // Ignore local storage errors
+            }
+          }
+
+          let backendAdminOrders: BackendOrderResponse[] = [];
+          try {
+            backendAdminOrders = await getAllOrdersApi();
+          } catch {
+            // Fallback: aggregate per-student orders when GET /api/v1/orders is unavailable
+            const settled = await Promise.allSettled(
+              mappedStudents.map((stu) => getUserOrdersApi(stu.id))
+            );
+            for (const res of settled) {
+              if (res.status === "fulfilled" && Array.isArray(res.value)) {
+                backendAdminOrders.push(...res.value);
+              }
+            }
+          }
+
+          const mappedAdminOrders = backendAdminOrders.map((o) =>
+            mapBackendOrderToFrontend(
+              o,
+              studentNameMap.get(o.userId) || `Student (${o.userId.slice(0, 8)})`
+            )
+          );
+
+          setOrders((prev) => {
+            const merged = [...mappedAdminOrders];
+            for (const extra of [...localAdminOrders, ...prev]) {
+              const exists = merged.some(
+                (m) =>
+                  m.id === extra.id ||
+                  (Boolean(m.payment.razorpayOrderId) &&
+                    m.payment.razorpayOrderId === extra.payment.razorpayOrderId)
+              );
+              if (!exists) merged.push(extra);
+            }
+            return merged.sort((a, b) =>
+              (b.createdAt || "").localeCompare(a.createdAt || "")
+            );
+          });
         } catch {
           // Keep existing fallback data if admin fetch fails
         }

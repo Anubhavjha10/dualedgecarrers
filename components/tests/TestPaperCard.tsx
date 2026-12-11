@@ -19,7 +19,8 @@ import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function TestPaperCard({ test }: { test: TestPaper }) {
   const router = useRouter();
-  const { addToCart, isTestUnlocked } = usePlatform();
+  const { currentUser, addToCart, isTestUnlocked } = usePlatform();
+  const isAdminSession = currentUser?.role === "admin";
   const unlocked = isTestUnlocked(test);
 
   const subjectTags = test.subject
@@ -172,20 +173,29 @@ export default function TestPaperCard({ test }: { test: TestPaper }) {
               <span>Details</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
-            <button
-              type="button"
-              onClick={handlePurchase}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-3 rounded-xl transition-colors"
-            >
-              <ShoppingCart className="w-3.5 h-3.5" />
-              <span>Unlock ₹{test.price}</span>
-            </button>
-            <span
-              title="Paid mock test — purchase to unlock"
-              className="p-2 rounded-xl bg-slate-100 text-slate-400 shrink-0"
-            >
-              <Lock className="w-3.5 h-3.5" />
-            </span>
+            {isAdminSession ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl shrink-0">
+                <Lock className="w-3 h-3" />
+                <span>Student Purchase Only</span>
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handlePurchase}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-3 rounded-xl transition-colors"
+                >
+                  <ShoppingCart className="w-3.5 h-3.5" />
+                  <span>Unlock ₹{test.price}</span>
+                </button>
+                <span
+                  title="Paid mock test — purchase to unlock"
+                  className="p-2 rounded-xl bg-slate-100 text-slate-400 shrink-0"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                </span>
+              </>
+            )}
           </>
         )}
       </div>

@@ -29,7 +29,8 @@ import type { PublicTestQuestion, TestQuestion } from "@/lib/types/platform";
 export default function TestPaperDetailPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
-  const { testPapers, questions, isTestUnlocked, addToCart } = usePlatform();
+  const { currentUser, testPapers, questions, isTestUnlocked, addToCart } =
+    usePlatform();
   const [started, setStarted] = useState(false);
   const [loadingPaper, setLoadingPaper] = useState(false);
   const [serverQuestions, setServerQuestions] = useState<PublicTestQuestion[]>(
@@ -87,7 +88,8 @@ export default function TestPaperDetailPage() {
     );
   }
 
-  const unlocked = isTestUnlocked(testPaper);
+  const unlocked =
+    isTestUnlocked(testPaper) || currentUser?.role === "admin";
   const paperQuestions = testPaper.questionIds
     .map((qid) => questions.find((q) => q.id === qid))
     .filter((q): q is TestQuestion => Boolean(q));

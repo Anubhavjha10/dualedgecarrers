@@ -808,6 +808,12 @@ export async function getApplicationsByStudentApi(
   );
 }
 
+export async function getAllOrdersApi(): Promise<BackendOrderResponse[]> {
+  return apiV1Request<BackendOrderResponse[]>("/api/v1/orders", {
+    method: "GET",
+  });
+}
+
 export async function getUserOrdersApi(
   userId: string
 ): Promise<BackendOrderResponse[]> {
