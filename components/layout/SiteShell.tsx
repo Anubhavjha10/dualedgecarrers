@@ -12,6 +12,8 @@ export default function SiteShell({ children }: { children: React.ReactNode }) {
   const isPortalOrAdmin =
     pathname.startsWith("/student") ||
     pathname.startsWith("/admin") ||
+    pathname === "/login" ||
+    pathname === "/signup" ||
     (pathname.startsWith("/test-papers/") && pathname !== "/test-papers");
 
   if (isPortalOrAdmin) {
