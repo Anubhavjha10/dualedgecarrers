@@ -556,7 +556,7 @@ function AdminTestPaperWizardInner() {
       subtitle="Step-by-step test setup, consistent subject tagging, draft workflow, and per-subject question authoring."
     >
       <div className="space-y-5 max-w-6xl">
-        {/* Shared 4-Step Wizard Header + Draft/Publish Controls */}
+        {/* Shared 4-Step Wizard Header + Top Controls */}
         <TestBuilderStepper
           currentStep={currentStep}
           onStepChange={goToStep}
@@ -567,8 +567,7 @@ function AdminTestPaperWizardInner() {
           totalMarks={totalMarks}
           durationMinutes={draft.durationMinutes}
           saving={saving}
-          onSaveDraft={() => void persistPaper(false)}
-          onPublish={() => void persistPaper(true)}
+          onSaveDraft={currentStep < 4 ? () => void persistPaper(false) : undefined}
         />
 
         {/* Local Draft Restored Indicator */}
@@ -985,17 +984,7 @@ function AdminTestPaperWizardInner() {
             </div>
 
             {/* Step 1 Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void persistPaper(false)}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F6FA] hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39]"
-              >
-                <Save className="w-4 h-4" />
-                <span>Save as Draft</span>
-              </button>
-
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => goToStep(2)}
@@ -1183,34 +1172,23 @@ function AdminTestPaperWizardInner() {
                 <span>Back to Paper Setup</span>
               </button>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void persistPaper(false)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F6FA] hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39]"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>Save Draft</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selectedSubjects.length === 0) {
-                      setStatusBanner({
-                        type: "error",
-                        text: "Please add at least one subject before moving to Subject Question Authoring.",
-                      });
-                      return;
-                    }
-                    goToStep(3);
-                  }}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
-                >
-                  <span>Next: Subject Questions Hub</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedSubjects.length === 0) {
+                    setStatusBanner({
+                      type: "error",
+                      text: "Please add at least one subject before moving to Subject Question Authoring.",
+                    });
+                    return;
+                  }
+                  goToStep(3);
+                }}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+              >
+                <span>Next: Subject Questions Hub</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
           </div>
         )}
@@ -1413,20 +1391,11 @@ function AdminTestPaperWizardInner() {
             </div>
 
             {attachedQuestions.length === 0 && (
-              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 font-semibold">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    This paper currently has 0 questions. Save it as a Draft now or go back to Step 3 to add subject questions before publishing.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep(3)}
-                  className="px-3.5 py-1.5 rounded-full bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100"
-                >
-                  Open Step 3
-                </button>
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-center gap-2 text-xs text-amber-900 font-semibold">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  This paper currently has 0 questions. Save it as a Draft now or go back to Step 3 to add subject questions before publishing.
+                </span>
               </div>
             )}
 
@@ -1553,17 +1522,6 @@ function AdminTestPaperWizardInner() {
               </button>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {!isNew && draft.slug && draft.isPublished && (
-                  <Link
-                    href={`/test-papers/${draft.slug}`}
-                    target="_blank"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-xs sm:text-sm font-bold"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>Preview Exam</span>
-                  </Link>
-                )}
-
                 <button
                   type="button"
                   disabled={saving}

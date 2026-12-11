@@ -645,11 +645,7 @@ export default function AdminSubjectQuestionsPage() {
           <EmptyState
             icon={FileQuestion}
             title={`No questions in ${activeSubject} yet`}
-            description={`Start adding MCQs specifically for ${activeSubject} above, upload a CSV sheet, or pick existing ${activeSubject} questions from your library.`}
-            action={{
-              label: `+ Add First ${activeSubject} Question`,
-              onClick: () => setMode("add"),
-            }}
+            description={`Use "Add ${activeSubject} MCQ", "Import CSV", or "Pick from Library" above to add questions for ${activeSubject}.`}
           />
         ) : (
           <div className="space-y-3.5">
@@ -780,35 +776,6 @@ export default function AdminSubjectQuestionsPage() {
           </div>
         )}
 
-        {/* Sticky / Bottom Subject Workflow Footer */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href={hubHref}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F6FA] hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39]"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Step 3 Hub</span>
-          </Link>
-
-          <button
-            type="button"
-            disabled={savingPaper}
-            onClick={() => void handleSaveAndContinue()}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
-          >
-            {savingPaper ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Save className="w-4 h-4" />
-            )}
-            <span>
-              {nextSubject
-                ? `Save & Move to ${nextSubject}`
-                : "Save & Go to Step 4 Review"}
-            </span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
       </div>
     </AdminShell>
   );

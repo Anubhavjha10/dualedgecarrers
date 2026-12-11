@@ -357,13 +357,8 @@ export default function AdminCoursesPage() {
             }
             description={
               courses.length === 0
-                ? "Add your first Engineering, Medical, or Technical course to list it on the public catalog."
+                ? 'Click "Add New Course" above to list your first Engineering, Medical, or Technical course.'
                 : "Try clearing the search query or switching category/status filters."
-            }
-            action={
-              courses.length === 0
-                ? { label: "Add New Course", onClick: () => openModal() }
-                : undefined
             }
           />
         ) : (

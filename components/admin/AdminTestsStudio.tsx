@@ -363,13 +363,8 @@ export default function AdminTestsStudio({
                 }
                 description={
                   testPapers.length === 0
-                    ? "Create your first test paper and add MCQ questions directly inside the Test Paper Builder."
+                    ? 'Click "New Test Paper" above to create your first test paper and add MCQ questions.'
                     : "Try clearing the search bar or switching stream and pricing filters."
-                }
-                action={
-                  testPapers.length === 0
-                    ? { label: "Create Test Paper", href: "/admin/tests/new" }
-                    : undefined
                 }
               />
             ) : (
@@ -732,16 +727,8 @@ export default function AdminTestsStudio({
                 }
                 description={
                   questions.length === 0
-                    ? "Questions you author inside any Test Paper or here will appear in this shared library for reuse."
+                    ? 'Use "Add Question" or "Bulk CSV Import" above, or author questions inside any Test Paper.'
                     : "Try clearing your search or switching subject and difficulty filters."
-                }
-                action={
-                  questions.length === 0
-                    ? {
-                        label: "Add First Question",
-                        onClick: () => setShowAddQuestion(true),
-                      }
-                    : undefined
                 }
               />
             ) : (
