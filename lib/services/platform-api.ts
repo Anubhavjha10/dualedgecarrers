@@ -820,12 +820,34 @@ export async function getUserOrdersApi(
   });
 }
 
+function toBackendOrderItemType(
+  itemType: "course" | "test_paper" | "test_series" | "package"
+): "COURSE" | "TEST_PAPER" | "TEST_SERIES" | "PACKAGE" {
+  switch (itemType) {
+    case "test_paper":
+      return "TEST_PAPER";
+    case "test_series":
+      return "TEST_SERIES";
+    case "course":
+      return "COURSE";
+    case "package":
+    default:
+      return "PACKAGE";
+  }
+}
+
 export async function createOrderApi(
   payload: CreateOrderPayload
 ): Promise<BackendOrderResponse> {
   return apiV1Request<BackendOrderResponse>("/api/v1/orders", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      items: payload.items.map((item) => ({
+        ...item,
+        itemType: toBackendOrderItemType(item.itemType),
+      })),
+    }),
   });
 }
 
