@@ -10,12 +10,9 @@ import {
   BookOpen,
   ClipboardList,
   ExternalLink,
-  FileCheck2,
   FileQuestion,
   FolderTree,
   Globe,
-  HelpCircle,
-  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -51,10 +48,7 @@ const ADMIN_NAV = [
     icon: FolderTree,
   },
   { label: "Packages Management", href: "/admin/packages", icon: Package },
-  { label: "Test Papers", href: "/admin/tests", icon: FileQuestion },
-  { label: "Test Categories", href: "/admin/test-categories", icon: Layers },
-  { label: "Question Bank", href: "/admin/question-bank", icon: HelpCircle },
-  { label: "Test Series", href: "/admin/test-series", icon: FileCheck2 },
+  { label: "Tests & Series", href: "/admin/tests", icon: FileQuestion },
   { label: "Orders & Payments", href: "/admin/orders", icon: Receipt },
   { label: "Coupons", href: "/admin/coupons", icon: Tag },
   { label: "Results & Analytics", href: "/admin/analytics", icon: BarChart3 },
@@ -83,7 +77,7 @@ export default function AdminShell({
   };
 
   return (
-    <div className="min-h-screen flex bg-[#F4F7FB] text-[#0B1C39]">
+    <div className="h-screen overflow-hidden flex bg-[#F4F7FB] text-[#0B1C39]">
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
@@ -91,9 +85,9 @@ export default function AdminShell({
         />
       )}
 
-      {/* Admin Sidebar */}
+      {/* Admin Sidebar (Independent Scroll Pane) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#041F2F] text-white flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 h-full bg-[#041F2F] text-white flex flex-col shrink-0 transition-transform duration-200 lg:static lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -132,12 +126,17 @@ export default function AdminShell({
 
         <nav
           aria-label="Admin Sidebar"
-          className="flex-1 overflow-y-auto px-3 py-4 space-y-1"
+          className="flex-1 overflow-y-auto dark-scrollbar px-3 py-4 space-y-1"
         >
           {ADMIN_NAV.map((item) => {
             const Icon = item.icon;
             const active =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
+              pathname === item.href ||
+              pathname.startsWith(`${item.href}/`) ||
+              (item.href === "/admin/tests" &&
+                (pathname.startsWith("/admin/question-bank") ||
+                  pathname.startsWith("/admin/test-series") ||
+                  pathname.startsWith("/admin/test-categories")));
             return (
               <Link
                 key={item.href}
@@ -175,9 +174,9 @@ export default function AdminShell({
         </div>
       </aside>
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-20 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
+      {/* Main Content (Independent Scroll Pane) */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        <header className="h-20 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4 shrink-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -210,11 +209,13 @@ export default function AdminShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          <ScrollReveal variant="fade" duration={0.45} immediate>
-            {children}
-          </ScrollReveal>
-        </main>
+        <div className="flex-1 overflow-y-auto clean-scrollbar">
+          <main className="p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+            <ScrollReveal variant="fade" duration={0.45} immediate>
+              {children}
+            </ScrollReveal>
+          </main>
+        </div>
       </div>
     </div>
   );

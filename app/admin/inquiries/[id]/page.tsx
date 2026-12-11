@@ -314,7 +314,7 @@ export default function AdminInquiryDetailPage() {
           {/* Right Column: Sticky Update Form */}
           <form
             onSubmit={handleSave}
-            className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4 lg:sticky lg:top-28"
+            className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4 lg:sticky lg:top-6"
           >
             <div className="pb-3 border-b border-slate-100">
               <h3 className="text-base font-bold text-[#0B1C39]">

@@ -229,11 +229,16 @@ interface PlatformContextValue {
     name: string
   ) => void;
   upsertTestPaper: (test: TestPaper) => void;
+  upsertTestPaperAsync: (test: TestPaper) => Promise<TestPaper>;
   deleteTestPaper: (id: string) => void;
   questions: TestQuestion[];
   upsertQuestion: (q: TestQuestion) => void;
+  upsertQuestionAsync: (q: TestQuestion) => Promise<TestQuestion>;
   deleteQuestion: (id: string) => void;
   bulkImportQuestions: (newQuestions: TestQuestion[]) => void;
+  bulkImportQuestionsAsync: (
+    newQuestions: TestQuestion[]
+  ) => Promise<TestQuestion[]>;
   testSeries: TestSeriesBundle[];
   upsertTestSeries: (bundle: TestSeriesBundle) => void;
   results: TestResult[];
@@ -991,7 +996,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const upsertTestPaper = (test: TestPaper) => {
+  const upsertTestPaperAsync = async (test: TestPaper): Promise<TestPaper> => {
     const isUuid = UUID_REGEX.test(test.id);
     if (test.examCategory.trim()) {
       setTestCategories((prev) => ({
@@ -1008,16 +1013,19 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       if (exists) return prev.map((t) => (t.id === test.id ? test : t));
       return [test, ...prev];
     });
-    const req = isUuid ? updateTestPaperApi(test.id, test) : createTestPaperApi(test);
-    void req
-      .then((saved) => {
-        const mapped = mapBackendTestPaperToFrontend(saved);
-        setTestPapers((prev) => [
-          mapped,
-          ...prev.filter((t) => t.id !== test.id && t.id !== mapped.id),
-        ]);
-      })
-      .catch(() => {});
+    const saved = await (isUuid
+      ? updateTestPaperApi(test.id, test)
+      : createTestPaperApi(test));
+    const mapped = mapBackendTestPaperToFrontend(saved);
+    setTestPapers((prev) => [
+      mapped,
+      ...prev.filter((t) => t.id !== test.id && t.id !== mapped.id),
+    ]);
+    return mapped;
+  };
+
+  const upsertTestPaper = (test: TestPaper) => {
+    void upsertTestPaperAsync(test).catch(() => {});
   };
 
   const deleteTestPaper = (id: string) => {
@@ -1027,23 +1035,26 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const upsertQuestion = (q: TestQuestion) => {
+  const upsertQuestionAsync = async (q: TestQuestion): Promise<TestQuestion> => {
     const isUuid = UUID_REGEX.test(q.id);
     setQuestions((prev) => {
       const exists = prev.some((item) => item.id === q.id);
       if (exists) return prev.map((item) => (item.id === q.id ? q : item));
       return [q, ...prev];
     });
-    const req = isUuid ? updateQuestionApi(q.id, q) : createQuestionApi(q);
-    void req
-      .then((saved) => {
-        const mapped = mapBackendQuestionToFrontend(saved);
-        setQuestions((prev) => [
-          mapped,
-          ...prev.filter((item) => item.id !== q.id && item.id !== mapped.id),
-        ]);
-      })
-      .catch(() => {});
+    const saved = await (isUuid
+      ? updateQuestionApi(q.id, q)
+      : createQuestionApi(q));
+    const mapped = mapBackendQuestionToFrontend(saved);
+    setQuestions((prev) => [
+      mapped,
+      ...prev.filter((item) => item.id !== q.id && item.id !== mapped.id),
+    ]);
+    return mapped;
+  };
+
+  const upsertQuestion = (q: TestQuestion) => {
+    void upsertQuestionAsync(q).catch(() => {});
   };
 
   const deleteQuestion = (id: string) => {
@@ -1053,20 +1064,23 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const bulkImportQuestions = (newQuestions: TestQuestion[]) => {
+  const bulkImportQuestionsAsync = async (
+    newQuestions: TestQuestion[]
+  ): Promise<TestQuestion[]> => {
+    if (newQuestions.length === 0) return [];
     setQuestions((prev) => [...newQuestions, ...prev]);
-    if (newQuestions.length > 0) {
-      void bulkImportQuestionsApi(newQuestions)
-        .then((savedList) => {
-          const mapped = savedList.map(mapBackendQuestionToFrontend);
-          const tempIds = new Set(newQuestions.map((n) => n.id));
-          setQuestions((prev) => [
-            ...mapped,
-            ...prev.filter((q) => !tempIds.has(q.id)),
-          ]);
-        })
-        .catch(() => {});
-    }
+    const savedList = await bulkImportQuestionsApi(newQuestions);
+    const mapped = savedList.map(mapBackendQuestionToFrontend);
+    const tempIds = new Set(newQuestions.map((n) => n.id));
+    setQuestions((prev) => [
+      ...mapped,
+      ...prev.filter((q) => !tempIds.has(q.id)),
+    ]);
+    return mapped;
+  };
+
+  const bulkImportQuestions = (newQuestions: TestQuestion[]) => {
+    void bulkImportQuestionsAsync(newQuestions).catch(() => {});
   };
 
   const upsertTestSeries = (bundle: TestSeriesBundle) => {
@@ -1305,11 +1319,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         testCategories,
         addTestCategory,
         upsertTestPaper,
+        upsertTestPaperAsync,
         deleteTestPaper,
         questions,
         upsertQuestion,
+        upsertQuestionAsync,
         deleteQuestion,
         bulkImportQuestions,
+        bulkImportQuestionsAsync,
         testSeries,
         upsertTestSeries,
         results,
