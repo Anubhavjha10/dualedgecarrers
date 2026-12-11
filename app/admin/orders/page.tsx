@@ -8,6 +8,7 @@ import {
   Eye,
   Lock,
   Receipt,
+  RefreshCw,
   Search,
   X,
 } from "lucide-react";
@@ -31,10 +32,25 @@ function statusBadgeClasses(status: OrderStatus): string {
 }
 
 export default function AdminOrdersPage() {
-  const { orders } = usePlatform();
+  const { orders, refreshAdminOrders } = usePlatform();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | OrderStatus>("All");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshAdminOrders();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    void refreshAdminOrders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!selectedOrder) return;
@@ -134,19 +150,33 @@ export default function AdminOrdersPage() {
             />
           </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as "All" | OrderStatus)
-            }
-            className="rounded-xl bg-[#F3F6FA] border border-slate-200 px-4 py-2.5 text-sm font-semibold text-[#0B1C39]"
-          >
-            <option value="All">All Statuses</option>
-            <option value="Payment Successful">Payment Successful</option>
-            <option value="Pending">Pending</option>
-            <option value="Failed">Failed</option>
-            <option value="Refunded">Refunded</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as "All" | OrderStatus)
+              }
+              className="rounded-xl bg-[#F3F6FA] border border-slate-200 px-4 py-2.5 text-sm font-semibold text-[#0B1C39]"
+            >
+              <option value="All">All Statuses</option>
+              <option value="Payment Successful">Payment Successful</option>
+              <option value="Pending">Pending</option>
+              <option value="Failed">Failed</option>
+              <option value="Refunded">Refunded</option>
+            </select>
+
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void handleRefresh()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-xs sm:text-sm font-bold px-4 py-2.5 transition-colors disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`}
+              />
+              <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
+            </button>
+          </div>
         </div>
 
         {filtered.length === 0 ? (

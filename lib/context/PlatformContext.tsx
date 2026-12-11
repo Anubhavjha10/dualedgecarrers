@@ -267,6 +267,7 @@ interface PlatformContextValue {
   removeFromCart: (id: string) => void;
   clearCart: () => void;
   orders: Order[];
+  refreshAdminOrders: () => Promise<void>;
   coupons: Coupon[];
   upsertCoupon: (coupon: Coupon) => void;
   recordVerifiedRazorpayOrder: (payload: {
@@ -369,6 +370,96 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const UUID_REGEX =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+  const loadAdminOrdersInternal = useCallback(
+    async (studentsOverride?: User[]) => {
+      let activeStudents = studentsOverride ?? [];
+      if (activeStudents.length === 0) {
+        try {
+          const backendStudents = await getUsersByRoleApi("STUDENT");
+          activeStudents = backendStudents.map((stu) =>
+            mapBackendUserToFrontend(stu)
+          );
+          if (activeStudents.length > 0) setStudents(activeStudents);
+        } catch {
+          activeStudents = [];
+        }
+      }
+
+      const studentNameMap = new Map(
+        activeStudents.map((s) => [s.id, s.fullName || s.email || s.mobile])
+      );
+
+      const localAdminOrders: Order[] = [];
+      if (typeof window !== "undefined") {
+        try {
+          for (let i = 0; i < window.localStorage.length; i += 1) {
+            const k = window.localStorage.key(i);
+            if (k && k.startsWith("dualedge_orders_v1_")) {
+              const parsed = JSON.parse(
+                window.localStorage.getItem(k) || "[]"
+              ) as Order[];
+              if (Array.isArray(parsed)) {
+                for (const ord of parsed) {
+                  localAdminOrders.push({
+                    ...ord,
+                    studentName:
+                      ord.studentName ||
+                      studentNameMap.get(ord.studentId) ||
+                      `Student (${ord.studentId.slice(0, 8)})`,
+                  });
+                }
+              }
+            }
+          }
+        } catch {
+          // Ignore local storage errors
+        }
+      }
+
+      let backendAdminOrders: BackendOrderResponse[] = [];
+      try {
+        backendAdminOrders = await getAllOrdersApi();
+      } catch {
+        const settled = await Promise.allSettled(
+          activeStudents.map((stu) => getUserOrdersApi(stu.id))
+        );
+        for (const res of settled) {
+          if (res.status === "fulfilled" && Array.isArray(res.value)) {
+            backendAdminOrders.push(...res.value);
+          }
+        }
+      }
+
+      const mappedAdminOrders = backendAdminOrders.map((o) =>
+        mapBackendOrderToFrontend(
+          o,
+          studentNameMap.get(o.userId) || `Student (${o.userId.slice(0, 8)})`
+        )
+      );
+
+      setOrders((prev) => {
+        const merged = [...mappedAdminOrders];
+        for (const extra of [...localAdminOrders, ...prev]) {
+          const exists = merged.some(
+            (m) =>
+              m.id === extra.id ||
+              (Boolean(m.payment.razorpayOrderId) &&
+                m.payment.razorpayOrderId === extra.payment.razorpayOrderId)
+          );
+          if (!exists) merged.push(extra);
+        }
+        return merged.sort((a, b) =>
+          (b.createdAt || "").localeCompare(a.createdAt || "")
+        );
+      });
+    },
+    []
+  );
+
+  const refreshAdminOrders = useCallback(async () => {
+    await loadAdminOrdersInternal(students);
+  }, [loadAdminOrdersInternal, students]);
+
   const syncUserWorkspace = useCallback(
     async (user: User) => {
       if (!UUID_REGEX.test(user.id)) return;
@@ -381,36 +472,48 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (user.role === "admin") {
-        try {
-          const [
-            backendEnquiries,
-            backendStudents,
-            backendCoupons,
-            backendQuestions,
-            backendPapers,
-            backendSeries,
-            backendCourses,
-            backendPackages,
-            backendSubCats,
-          ] = await Promise.all([
-            getEnquiriesApi(),
-            getUsersByRoleApi("STUDENT"),
-            getCouponsApi(),
-            getQuestionsApi(),
-            getTestPapersApi(true),
-            getTestSeriesApi(true),
-            getTrainingCoursesApi(true),
-            getCoursePackagesApi(true),
-            getCourseSubCategoriesApi(),
-          ]);
-          setInquiries(backendEnquiries.map(mapBackendEnquiryToFrontend));
-          const mappedStudents = backendStudents.map((stu) =>
+        const [
+          enqRes,
+          stuRes,
+          cpnRes,
+          qRes,
+          papRes,
+          serRes,
+          crsRes,
+          pkgRes,
+          subCatRes,
+        ] = await Promise.allSettled([
+          getEnquiriesApi(),
+          getUsersByRoleApi("STUDENT"),
+          getCouponsApi(),
+          getQuestionsApi(),
+          getTestPapersApi(true),
+          getTestSeriesApi(true),
+          getTrainingCoursesApi(true),
+          getCoursePackagesApi(true),
+          getCourseSubCategoriesApi(),
+        ]);
+
+        if (enqRes.status === "fulfilled") {
+          setInquiries(enqRes.value.map(mapBackendEnquiryToFrontend));
+        }
+
+        let mappedStudents: User[] = [];
+        if (stuRes.status === "fulfilled") {
+          mappedStudents = stuRes.value.map((stu) =>
             mapBackendUserToFrontend(stu)
           );
           setStudents(mappedStudents);
-          setCoupons(backendCoupons.map(mapBackendCouponToFrontend));
-          setQuestions(backendQuestions.map(mapBackendQuestionToFrontend));
-          const mappedPapers = backendPapers.map(mapBackendTestPaperToFrontend);
+        }
+
+        if (cpnRes.status === "fulfilled") {
+          setCoupons(cpnRes.value.map(mapBackendCouponToFrontend));
+        }
+        if (qRes.status === "fulfilled") {
+          setQuestions(qRes.value.map(mapBackendQuestionToFrontend));
+        }
+        if (papRes.status === "fulfilled") {
+          const mappedPapers = papRes.value.map(mapBackendTestPaperToFrontend);
           setTestPapers(mappedPapers);
           setTestCategories((prev) => {
             const next = {
@@ -426,73 +529,24 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             }
             return next;
           });
-          setTestSeries(backendSeries.map(mapBackendTestSeriesToFrontend));
-          setCourses(backendCourses.map(mapBackendTrainingCourseToFrontend));
-          setPackages(backendPackages.map(mapBackendCoursePackageToFrontend));
-          setCourseSubCategoryItems(backendSubCats);
-          setCourseSubCategories(mapBackendSubCategoriesToRecord(backendSubCats));
-
-          // Hydrate Orders & Payments for Admin Panel
-          const studentNameMap = new Map(
-            mappedStudents.map((s) => [s.id, s.fullName || s.email || s.mobile])
-          );
-          const localAdminOrders: Order[] = [];
-          if (typeof window !== "undefined") {
-            try {
-              for (let i = 0; i < window.localStorage.length; i += 1) {
-                const k = window.localStorage.key(i);
-                if (k && k.startsWith("dualedge_orders_v1_")) {
-                  const parsed = JSON.parse(
-                    window.localStorage.getItem(k) || "[]"
-                  ) as Order[];
-                  if (Array.isArray(parsed)) localAdminOrders.push(...parsed);
-                }
-              }
-            } catch {
-              // Ignore local storage errors
-            }
-          }
-
-          let backendAdminOrders: BackendOrderResponse[] = [];
-          try {
-            backendAdminOrders = await getAllOrdersApi();
-          } catch {
-            // Fallback: aggregate per-student orders when GET /api/v1/orders is unavailable
-            const settled = await Promise.allSettled(
-              mappedStudents.map((stu) => getUserOrdersApi(stu.id))
-            );
-            for (const res of settled) {
-              if (res.status === "fulfilled" && Array.isArray(res.value)) {
-                backendAdminOrders.push(...res.value);
-              }
-            }
-          }
-
-          const mappedAdminOrders = backendAdminOrders.map((o) =>
-            mapBackendOrderToFrontend(
-              o,
-              studentNameMap.get(o.userId) || `Student (${o.userId.slice(0, 8)})`
-            )
-          );
-
-          setOrders((prev) => {
-            const merged = [...mappedAdminOrders];
-            for (const extra of [...localAdminOrders, ...prev]) {
-              const exists = merged.some(
-                (m) =>
-                  m.id === extra.id ||
-                  (Boolean(m.payment.razorpayOrderId) &&
-                    m.payment.razorpayOrderId === extra.payment.razorpayOrderId)
-              );
-              if (!exists) merged.push(extra);
-            }
-            return merged.sort((a, b) =>
-              (b.createdAt || "").localeCompare(a.createdAt || "")
-            );
-          });
-        } catch {
-          // Keep existing fallback data if admin fetch fails
         }
+        if (serRes.status === "fulfilled") {
+          setTestSeries(serRes.value.map(mapBackendTestSeriesToFrontend));
+        }
+        if (crsRes.status === "fulfilled") {
+          setCourses(crsRes.value.map(mapBackendTrainingCourseToFrontend));
+        }
+        if (pkgRes.status === "fulfilled") {
+          setPackages(pkgRes.value.map(mapBackendCoursePackageToFrontend));
+        }
+        if (subCatRes.status === "fulfilled") {
+          setCourseSubCategoryItems(subCatRes.value);
+          setCourseSubCategories(
+            mapBackendSubCategoriesToRecord(subCatRes.value)
+          );
+        }
+
+        await loadAdminOrdersInternal(mappedStudents);
         return;
       }
 
@@ -573,7 +627,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         setAcademicRecords([]);
       }
     },
-    []
+    [loadAdminOrdersInternal]
   );
 
   const applyAuthenticatedUser = useCallback(
@@ -1579,6 +1633,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         removeFromCart,
         clearCart,
         orders,
+        refreshAdminOrders,
         coupons,
         upsertCoupon,
         recordVerifiedRazorpayOrder,
