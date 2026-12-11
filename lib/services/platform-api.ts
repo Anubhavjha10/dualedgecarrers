@@ -81,6 +81,7 @@ export interface RazorpayVerifyPaymentPayload {
   razorpay_payment_id: string;
   razorpay_signature: string;
   paymentMethod?: string;
+  orderId?: string;
 }
 
 export interface RazorpayVerifyPaymentResponse {
@@ -470,6 +471,14 @@ export type BackendOrderStatus =
   | "CANCELLED"
   | "REFUNDED";
 
+export interface BackendOrderItemDto {
+  id?: string;
+  itemType: string;
+  itemId?: string;
+  title?: string;
+  price: number;
+}
+
 export interface BackendOrderResponse {
   id: string;
   orderNumber: string;
@@ -479,8 +488,26 @@ export interface BackendOrderResponse {
   gstAmount: number;
   totalAmount: number;
   orderStatus: BackendOrderStatus;
+  couponCode?: string | null;
+  razorpayOrderId?: string | null;
+  razorpayPaymentId?: string | null;
+  items?: BackendOrderItemDto[] | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CreateOrderPayload {
+  userId: string;
+  couponCode?: string;
+  subtotalAmount: number;
+  discountAmount: number;
+  totalAmount: number;
+  items: Array<{
+    itemType: "course" | "test_paper" | "test_series" | "package";
+    itemId: string;
+    title: string;
+    price: number;
+  }>;
 }
 
 export function mapBackendProfileToFrontend(
@@ -606,32 +633,54 @@ const BACKEND_ORDER_STATUS_MAP: Record<BackendOrderStatus, OrderStatus> = {
   REFUNDED: "Refunded",
 };
 
+function mapBackendOrderItemType(
+  raw: string
+): "course" | "test_paper" | "test_series" | "package" {
+  const lower = raw.toLowerCase();
+  if (lower.includes("test_paper") || lower === "testpaper") return "test_paper";
+  if (lower.includes("test_series") || lower === "testseries") return "test_series";
+  if (lower.includes("course")) return "course";
+  return "package";
+}
+
 export function mapBackendOrderToFrontend(
   o: BackendOrderResponse,
   studentName: string
 ): Order {
   const mappedStatus = BACKEND_ORDER_STATUS_MAP[o.orderStatus] ?? "Pending";
   const date = o.createdAt ? o.createdAt.split("T")[0] : new Date().toISOString().split("T")[0];
+  const mappedItems =
+    o.items && o.items.length > 0
+      ? o.items.map((it) => ({
+          id: it.itemId || it.id || o.id,
+          itemType: mapBackendOrderItemType(it.itemType),
+          title: it.title || `Order #${o.orderNumber}`,
+          price: Number(it.price ?? 0),
+        }))
+      : [
+          {
+            id: o.id,
+            itemType: "package" as const,
+            title: `Order #${o.orderNumber}`,
+            price: Number(o.totalAmount ?? 0),
+          },
+        ];
   return {
     id: o.orderNumber || o.id,
     studentId: o.userId,
     studentName,
-    items: [
-      {
-        id: o.id,
-        itemType: "package",
-        title: `Order #${o.orderNumber}`,
-        price: Number(o.totalAmount ?? 0),
-      },
-    ],
+    items: mappedItems,
     subtotal: Number(o.subtotalAmount ?? 0),
     discountAmount: Number(o.discountAmount ?? 0),
     totalAmount: Number(o.totalAmount ?? 0),
+    couponCode: o.couponCode ?? undefined,
     status: mappedStatus,
     payment: {
-      id: o.id,
+      id: o.razorpayPaymentId || o.id,
       orderId: o.orderNumber || o.id,
       gateway: "razorpay",
+      razorpayOrderId: o.razorpayOrderId ?? undefined,
+      razorpayPaymentId: o.razorpayPaymentId ?? undefined,
       amount: Number(o.totalAmount ?? 0),
       status: mappedStatus,
       verifiedByBackend: mappedStatus === "Payment Successful",
@@ -764,6 +813,15 @@ export async function getUserOrdersApi(
 ): Promise<BackendOrderResponse[]> {
   return apiV1Request<BackendOrderResponse[]>(`/api/v1/orders/user/${userId}`, {
     method: "GET",
+  });
+}
+
+export async function createOrderApi(
+  payload: CreateOrderPayload
+): Promise<BackendOrderResponse> {
+  return apiV1Request<BackendOrderResponse>("/api/v1/orders", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 

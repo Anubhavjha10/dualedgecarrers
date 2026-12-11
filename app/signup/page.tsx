@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
 import ScrollReveal from "@/components/motion/ScrollReveal";
@@ -17,8 +17,14 @@ const STREAM_OPTIONS: StreamType[] = [
   "Technical Certifications",
 ];
 
-export default function SignupPage() {
+function SignupPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectParam = searchParams.get("redirect") ?? "";
+  const safeRedirect =
+    redirectParam.startsWith("/") && !redirectParam.startsWith("//")
+      ? redirectParam
+      : "/student/dashboard";
   const { signupStudentWithBackend } = usePlatform();
   const [submitting, setSubmitting] = useState(false);
 
@@ -69,7 +75,7 @@ export default function SignupPage() {
         password,
         interestedStream,
       });
-      router.push("/student/dashboard");
+      router.push(safeRedirect);
     } catch (err) {
       setError(
         err instanceof Error
@@ -270,7 +276,11 @@ export default function SignupPage() {
             <div className="mt-6 pt-5 border-t border-slate-100 text-center text-sm text-[#5C6B7F]">
               Already have an account?{" "}
               <Link
-                href="/login"
+                href={
+                  redirectParam
+                    ? `/login?redirect=${encodeURIComponent(safeRedirect)}`
+                    : "/login"
+                }
                 className="font-bold text-[#0D5EF4] hover:underline"
               >
                 Sign In
@@ -281,5 +291,19 @@ export default function SignupPage() {
         </div>
       </section>
     </>
+  );
+}
+
+export default function SignupPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-[#5C6B7F]">
+          Loading registration...
+        </div>
+      }
+    >
+      <SignupPageInner />
+    </Suspense>
   );
 }

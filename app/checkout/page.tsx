@@ -8,14 +8,16 @@ import {
   CheckCircle2,
   CreditCard,
   Loader2,
-  ShieldCheck,
+  LogIn,
   ShoppingBag,
   Tag,
   Trash2,
+  UserPlus,
 } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import {
+  createOrderApi,
   createRazorpayOrderApi,
   validateCouponApi,
   verifyRazorpayPaymentApi,
@@ -99,6 +101,7 @@ export default function CheckoutPage() {
     removeFromCart,
     coupons,
     currentUser,
+    authHydrated,
     studentProfile,
     recordVerifiedRazorpayOrder,
   } = usePlatform();
@@ -166,6 +169,12 @@ export default function CheckoutPage() {
 
   const handleRazorpayCheckout = async () => {
     if (cart.length === 0 || isProcessing) return;
+    if (!currentUser) {
+      setCheckoutError(
+        "Please sign in or create a student account before paying so your purchased tests & courses stay linked to your account."
+      );
+      return;
+    }
     setCheckoutError("");
 
     const amountInPaise = Math.round(total * 100);
@@ -183,10 +192,32 @@ export default function CheckoutPage() {
         );
       }
 
+      // Create backend order record first when /api/v1/orders is available
+      let backendOrderId: string | undefined;
+      try {
+        const createdBackendOrder = await createOrderApi({
+          userId: currentUser.id,
+          couponCode: appliedCouponCode || undefined,
+          subtotalAmount: subtotal,
+          discountAmount: discount,
+          totalAmount: total,
+          items: cart.map((item) => ({
+            itemType: item.itemType,
+            itemId: item.id,
+            title: item.title,
+            price: item.price,
+          })),
+        });
+        backendOrderId = createdBackendOrder.id;
+      } catch {
+        // Fallback if POST /api/v1/orders is not yet enabled on backend
+      }
+
       const orderRes = await createRazorpayOrderApi({
         amount: amountInPaise,
         currency: "INR",
         receipt: `rcpt_${Date.now()}`,
+        orderId: backendOrderId,
       });
 
       const rzp = new window.Razorpay({
@@ -214,6 +245,7 @@ export default function CheckoutPage() {
               razorpay_payment_id: paymentResponse.razorpay_payment_id,
               razorpay_signature: paymentResponse.razorpay_signature,
               paymentMethod: "RAZORPAY",
+              orderId: backendOrderId,
             });
 
             if (!verifyRes.verified) {
@@ -229,6 +261,7 @@ export default function CheckoutPage() {
               couponCode: appliedCouponCode || undefined,
               razorpayOrderId: verifyRes.razorpay_order_id,
               razorpayPaymentId: verifyRes.razorpay_payment_id,
+              backendOrderId,
             });
             setCreatedOrder(order);
           } catch (verifyErr) {
@@ -467,26 +500,66 @@ export default function CheckoutPage() {
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  disabled={isProcessing}
-                  onClick={handleRazorpayCheckout}
-                  className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
-                >
-                  {isProcessing ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Processing Checkout...</span>
-                    </>
-                  ) : (
-                    <>
-                      <CreditCard className="w-4 h-4" />
-                      <span>
-                        Pay ₹{total.toLocaleString("en-IN")} with Razorpay
-                      </span>
-                    </>
-                  )}
-                </button>
+                {!authHydrated ? (
+                  <div className="rounded-xl bg-[#FAFCFF] border border-slate-200 p-4 text-xs font-semibold text-[#5C6B7F] flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#0D5EF4]" />
+                    <span>Checking account session...</span>
+                  </div>
+                ) : !currentUser ? (
+                  <div className="rounded-2xl bg-[#EFF7FF] border border-blue-200 p-4 space-y-3">
+                    <div className="text-xs font-bold text-[#0B1C39]">
+                      Sign in required to save &amp; unlock purchases
+                    </div>
+                    <p className="text-xs text-[#5C6B7F] leading-relaxed">
+                      Log in or register first so your test papers, courses, and payment receipts stay permanently linked to your student account.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      <Link
+                        href="/login?redirect=%2Fcheckout"
+                        className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>Sign In to Pay</span>
+                      </Link>
+                      <Link
+                        href="/signup?redirect=%2Fcheckout"
+                        className="inline-flex items-center justify-center gap-1.5 bg-white border border-slate-200 hover:border-[#0D5EF4] text-[#0B1C39] text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
+                      >
+                        <UserPlus className="w-3.5 h-3.5 text-[#0D5EF4]" />
+                        <span>Create Account</span>
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-950">
+                      Purchasing as{" "}
+                      <strong>{currentUser.fullName}</strong> (
+                      {currentUser.email || currentUser.mobile})
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={handleRazorpayCheckout}
+                      className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
+                    >
+                      {isProcessing ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Processing Checkout...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard className="w-4 h-4" />
+                          <span>
+                            Pay ₹{total.toLocaleString("en-IN")} with Razorpay
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               </aside>
             </div>
           )}

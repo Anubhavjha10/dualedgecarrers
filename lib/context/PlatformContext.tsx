@@ -274,6 +274,7 @@ interface PlatformContextValue {
     couponCode?: string;
     razorpayOrderId: string;
     razorpayPaymentId: string;
+    backendOrderId?: string;
   }) => Order;
 
   // Notifications & Website Content
@@ -331,7 +332,32 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [testSeries, setTestSeries] = useState<TestSeriesBundle[]>([]);
   const [results, setResults] = useState<TestResult[]>([]);
   const [cart, setCart] = useState<OrderItem[]>([]);
+  const [cartHydrated, setCartHydrated] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
+
+  // Hydrate & persist cart safely on client so login redirects preserve cart items
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("dualedge_cart_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw) as OrderItem[];
+        if (Array.isArray(parsed)) setCart(parsed);
+      }
+    } catch {
+      // Ignore storage errors
+    } finally {
+      setCartHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!cartHydrated) return;
+    try {
+      window.localStorage.setItem("dualedge_cart_v1", JSON.stringify(cart));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [cart, cartHydrated]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [notifications, setNotifications] = useState<PlatformNotification[]>([]);
   const [websiteContent, setWebsiteContent] = useState<WebsiteContentConfig>(
@@ -422,21 +448,47 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         // Ignore notification fetch failure
       }
 
+      let localUserOrders: Order[] = [];
       try {
-        const backendOrders = await getUserOrdersApi(user.id);
-        if (backendOrders.length > 0) {
-          setOrders((prev) => {
-            const mapped = backendOrders.map((o) =>
-              mapBackendOrderToFrontend(o, user.fullName)
-            );
-            const sessionOnly = prev.filter(
-              (p) => !mapped.some((m) => m.id === p.id)
-            );
-            return [...mapped, ...sessionOnly];
-          });
+        const rawLocalOrders = window.localStorage.getItem(
+          `dualedge_orders_v1_${user.id}`
+        );
+        if (rawLocalOrders) {
+          const parsed = JSON.parse(rawLocalOrders) as Order[];
+          if (Array.isArray(parsed)) localUserOrders = parsed;
         }
       } catch {
-        // Ignore order fetch failure
+        localUserOrders = [];
+      }
+
+      try {
+        const backendOrders = await getUserOrdersApi(user.id);
+        const mapped = backendOrders.map((o) =>
+          mapBackendOrderToFrontend(o, user.fullName)
+        );
+        setOrders((prev) => {
+          const merged = [...mapped];
+          for (const extra of [...localUserOrders, ...prev]) {
+            const exists = merged.some(
+              (m) =>
+                m.id === extra.id ||
+                (Boolean(m.payment.razorpayOrderId) &&
+                  m.payment.razorpayOrderId === extra.payment.razorpayOrderId)
+            );
+            if (!exists) merged.push(extra);
+          }
+          return merged;
+        });
+      } catch {
+        if (localUserOrders.length > 0) {
+          setOrders((prev) => {
+            const merged = [...localUserOrders];
+            for (const extra of prev) {
+              if (!merged.some((m) => m.id === extra.id)) merged.push(extra);
+            }
+            return merged;
+          });
+        }
       }
 
       try {
@@ -1211,13 +1263,28 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const isTestUnlocked = (testPaper: TestPaper): boolean => {
     if (testPaper.isFree) return true;
     const uid = currentUser?.id ?? studentProfile.userId;
-    return orders.some(
-      (ord) =>
-        ord.studentId === uid &&
-        ord.status === "Payment Successful" &&
-        ord.payment.verifiedByBackend &&
-        ord.items.some((it) => it.id === testPaper.id)
-    );
+    if (!uid) return false;
+    return orders.some((ord) => {
+      if (
+        ord.studentId !== uid ||
+        ord.status !== "Payment Successful" ||
+        !ord.payment.verifiedByBackend
+      ) {
+        return false;
+      }
+      return ord.items.some((it) => {
+        if (it.id === testPaper.id) return true;
+        if (it.itemType === "test_series") {
+          const bundle = testSeries.find((b) => b.id === it.id);
+          return Boolean(bundle?.testPaperIds.includes(testPaper.id));
+        }
+        if (it.itemType === "package") {
+          const pkg = packages.find((p) => p.id === it.id);
+          return Boolean(pkg?.includedTestIds.includes(testPaper.id));
+        }
+        return false;
+      });
+    });
   };
 
   // Cart & Orders
@@ -1274,14 +1341,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       couponCode,
       razorpayOrderId,
       razorpayPaymentId,
+      backendOrderId,
     }) => {
       const today = new Date().toISOString().split("T")[0];
-      const orderId = `ORD-RZP-${Math.floor(1000 + Math.random() * 8999)}`;
+      const orderId =
+        backendOrderId || `ORD-RZP-${Math.floor(1000 + Math.random() * 8999)}`;
+      const uid = currentUser?.id ?? studentProfile.userId;
+      const purchasedItems = [...cart];
       const verifiedOrder: Order = {
         id: orderId,
-        studentId: currentUser?.id ?? studentProfile.userId,
+        studentId: uid,
         studentName: currentUser?.fullName ?? studentProfile.fullName,
-        items: [...cart],
+        items: purchasedItems,
         subtotal,
         discountAmount,
         totalAmount,
@@ -1301,7 +1372,40 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         createdAt: today,
         isDemoOrder: false,
       };
-      setOrders((prev) => [verifiedOrder, ...prev]);
+      setOrders((prev) => {
+        const nextOrders = [
+          verifiedOrder,
+          ...prev.filter((o) => o.id !== verifiedOrder.id),
+        ];
+        if (uid && typeof window !== "undefined") {
+          try {
+            window.localStorage.setItem(
+              `dualedge_orders_v1_${uid}`,
+              JSON.stringify(
+                nextOrders.filter((o) => o.studentId === uid)
+              )
+            );
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        return nextOrders;
+      });
+
+      const unlockedCourses: string[] = [];
+      for (const item of purchasedItems) {
+        if (item.itemType === "course") unlockedCourses.push(item.id);
+        if (item.itemType === "package") {
+          const pkg = packages.find((p) => p.id === item.id);
+          if (pkg) unlockedCourses.push(...pkg.includedCourseIds);
+        }
+      }
+      if (unlockedCourses.length > 0) {
+        setEnrolledCourseIds((prev) =>
+          Array.from(new Set([...prev, ...unlockedCourses]))
+        );
+      }
+
       setCart([]);
       return verifiedOrder;
     };
