@@ -1,9 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
 import {
-  ArrowRight,
   Award,
   Bell,
   BookOpen,
@@ -15,6 +14,7 @@ import {
   GraduationCap,
   MessageSquare,
   PlayCircle,
+  Receipt,
 } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
 import EmptyState from "@/components/ui/EmptyState";
@@ -36,13 +36,27 @@ export default function StudentDashboardPage() {
     notifications,
   } = usePlatform();
 
+  const publishedTests = useMemo(
+    () => testPapers.filter((t) => t.isPublished && !t.isArchived),
+    [testPapers]
+  );
+
+  const unlockedTestsCount = useMemo(
+    () => publishedTests.filter((t) => isTestUnlocked(t)).length,
+    [publishedTests, isTestUnlocked]
+  );
+
   const pendingInquiriesCount = inquiries.filter(
-    (i) => i.currentStatus !== "Closed" && i.currentStatus !== "Admission Guidance Completed"
+    (i) =>
+      i.currentStatus !== "Closed" &&
+      i.currentStatus !== "Admission Guidance Completed"
   ).length;
 
-  const unlockedTestsCount = testPapers.filter(
-    (t) => t.isPublished && isTestUnlocked(t)
+  const paidOrdersCount = orders.filter(
+    (o) => o.status === "Payment Successful"
   ).length;
+
+  const unreadNotifCount = notifications.filter((n) => !n.isRead).length;
 
   const avgScorePct =
     results.length > 0
@@ -54,27 +68,25 @@ export default function StudentDashboardPage() {
         )
       : 0;
 
-  const SUMMARY_CARDS = [
+  const avgAccuracyPct =
+    results.length > 0
+      ? Math.round(
+          results.reduce((sum, r) => sum + (r.accuracyPercentage || 0), 0) /
+            results.length
+        )
+      : 0;
+
+  const totalCorrect = results.reduce((s, r) => s + r.correctCount, 0);
+  const totalIncorrect = results.reduce((s, r) => s + r.incorrectCount, 0);
+  const totalUnanswered = results.reduce((s, r) => s + r.unansweredCount, 0);
+  const totalEvaluatedQs = Math.max(
+    1,
+    totalCorrect + totalIncorrect + totalUnanswered
+  );
+
+  const KPI_CARDS = [
     {
-      label: "Total Admission Applications",
-      value: applications.length,
-      icon: ClipboardList,
-      href: "/student/applications",
-    },
-    {
-      label: "Pending Inquiries",
-      value: pendingInquiriesCount,
-      icon: MessageSquare,
-      href: "/student/inquiries",
-    },
-    {
-      label: "Enrolled Courses",
-      value: enrolledCourseIds.length,
-      icon: BookOpen,
-      href: "/student/courses",
-    },
-    {
-      label: "Accessible Test Papers",
+      label: "Unlocked Mock Tests",
       value: unlockedTestsCount,
       icon: FileQuestion,
       href: "/student/my-tests",
@@ -86,85 +98,105 @@ export default function StudentDashboardPage() {
       href: "/student/results",
     },
     {
-      label: "Average Test Score",
+      label: "Average Score",
       value: `${avgScorePct}%`,
       icon: Award,
       href: "/student/results",
+    },
+    {
+      label: "Enrolled Courses",
+      value: enrolledCourseIds.length,
+      icon: BookOpen,
+      href: "/student/courses",
+    },
+    {
+      label: "Admission Applications",
+      value: applications.length,
+      icon: ClipboardList,
+      href: "/student/applications",
+    },
+    {
+      label: "Active Inquiries",
+      value: pendingInquiriesCount,
+      icon: MessageSquare,
+      href: "/student/inquiries",
+    },
+    {
+      label: "Verified Orders",
+      value: paidOrdersCount,
+      icon: Receipt,
+      href: "/student/orders",
+    },
+    {
+      label: "Unread Alerts",
+      value: unreadNotifCount,
+      icon: Bell,
+      href: "/student/notifications",
     },
   ];
 
   const QUICK_ACTIONS = [
     {
-      title: "Apply for Admission",
-      desc: "Submit a new prefilled admission profile",
-      href: "/student/apply",
-      icon: FileCheck2,
+      title: "Attempt Unlocked Tests",
+      desc: "Start available free & purchased mock papers",
+      href: "/student/my-tests",
+      icon: PlayCircle,
     },
     {
-      title: "Explore Courses",
-      desc: "Browse JEE, NEET & Technical tracks",
-      href: "/student/courses",
-      icon: BookOpen,
-    },
-    {
-      title: "Browse Test Papers",
-      desc: "Free diagnostic & exam mock papers",
+      title: "Browse All Mock Tests",
+      desc: "Explore new Engineering & Medical exams",
       href: "/student/test-papers",
       icon: FileQuestion,
     },
     {
-      title: "Continue Test Preparation",
-      desc: "Resume unlocked mock tests & review scores",
-      href: "/student/my-tests",
-      icon: PlayCircle,
+      title: "Courses & Packages",
+      desc: "Structured study programs & test series",
+      href: "/student/courses",
+      icon: BookOpen,
+    },
+    {
+      title: "Submit Admission Profile",
+      desc: "Apply for guided college counseling",
+      href: "/student/apply",
+      icon: FileCheck2,
     },
   ];
+
+  const freeTestsCount = publishedTests.filter((t) => t.isFree).length;
+  const completedAppsCount = applications.filter(
+    (a) => a.status === "Admission Guidance Completed"
+  ).length;
 
   return (
     <StudentShell
       title="Student Dashboard"
-      subtitle="Overview of your DualEdge Careers admissions, courses, test papers, and performance."
+      subtitle="Overview of your mock tests, score analytics, courses, and admission milestones."
     >
       <div className="space-y-8">
-        {/* Workspace Notice */}
-        <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] px-4 py-3 text-xs sm:text-sm text-[#0B1C39] flex flex-wrap items-center justify-between gap-2">
-          <span>
-            <strong>Student Portal:</strong> Track your live admission
-            applications, inquiries, course enrollments, test attempts, and orders
-            here.
-          </span>
-          <Link
-            href="/student/orders"
-            className="font-bold text-[#0D5EF4] hover:underline"
-          >
-            {orders.length} Order(s) in History →
-          </Link>
-        </div>
-
-        {/* 6 Summary Cards */}
+        {/* KPI Grid (mirrors Admin Dashboard 4-col rhythm) */}
         <StaggerContainer
-          staggerDelay={0.08}
+          staggerDelay={0.05}
           immediate
-          className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5"
         >
-          {SUMMARY_CARDS.map((card) => {
+          {KPI_CARDS.map((card) => {
             const Icon = card.icon;
             return (
               <StaggerItem key={card.label}>
                 <Link
                   href={card.href}
-                  className="theme-card rounded-2xl p-5 flex items-center justify-between gap-4 h-full"
+                  className="theme-card rounded-2xl p-5 flex items-center justify-between gap-3 h-full"
                 >
                   <div>
                     <p className="text-xs font-semibold text-[#5C6B7F]">
                       {card.label}
                     </p>
-                    <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-[#0B1C39]">
+                    <p className="mt-1.5 text-2xl font-extrabold text-[#0B1C39]">
                       {card.value}
                     </p>
                   </div>
-                  <div className="w-12 h-12 rounded-2xl bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center shrink-0">
-                    <Icon className="w-6 h-6" />
+                  <div className="w-11 h-11 rounded-xl bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center shrink-0">
+                    <Icon className="w-5 h-5" />
                   </div>
                 </Link>
               </StaggerItem>
@@ -172,7 +204,115 @@ export default function StudentDashboardPage() {
           })}
         </StaggerContainer>
 
-        {/* Quick Actions */}
+        {/* Visual Progress & Analytics Cards (inspired by Admin Dashboard) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Chart 1: Test Performance Breakdown */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-[#0B1C39]">
+                Exam Performance &amp; Accuracy
+              </h2>
+              <span className="text-[11px] font-bold text-[#0D5EF4] bg-[#EFF7FF] px-2.5 py-0.5 rounded-full">
+                {avgAccuracyPct}% Avg Accuracy
+              </span>
+            </div>
+
+            {[
+              {
+                label: "Correct Answers",
+                count: totalCorrect,
+                total: totalEvaluatedQs,
+                color: "#10B981",
+              },
+              {
+                label: "Incorrect Answers",
+                count: totalIncorrect,
+                total: totalEvaluatedQs,
+                color: "#EF4444",
+              },
+              {
+                label: "Unanswered Questions",
+                count: totalUnanswered,
+                total: totalEvaluatedQs,
+                color: "#94A3B8",
+              },
+            ].map((row) => {
+              const pct =
+                results.length > 0
+                  ? Math.round((row.count / row.total) * 100)
+                  : 0;
+              return (
+                <div key={row.label}>
+                  <div className="flex justify-between text-xs font-semibold mb-1">
+                    <span>{row.label}</span>
+                    <span>
+                      {row.count} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2.5 bg-[#EFF4FA] rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${pct}%`, backgroundColor: row.color }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Chart 2: Preparation & Access Overview */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-[#0B1C39]">
+                Catalog Access &amp; Application Progress
+              </h2>
+              <span className="text-[11px] font-bold text-[#0D5EF4] bg-[#EFF7FF] px-2.5 py-0.5 rounded-full">
+                {publishedTests.length} Total Papers
+              </span>
+            </div>
+
+            {[
+              {
+                label: "Unlocked Test Papers",
+                count: unlockedTestsCount,
+                total: Math.max(1, publishedTests.length),
+                color: "#0D5EF4",
+              },
+              {
+                label: "Free Sample Tests Available",
+                count: freeTestsCount,
+                total: Math.max(1, publishedTests.length),
+                color: "#10B981",
+              },
+              {
+                label: "Completed Counseling Applications",
+                count: completedAppsCount,
+                total: Math.max(1, applications.length),
+                color: "#0891B2",
+              },
+            ].map((row) => {
+              const pct = Math.round((row.count / row.total) * 100);
+              return (
+                <div key={row.label}>
+                  <div className="flex justify-between text-xs font-semibold mb-1">
+                    <span>{row.label}</span>
+                    <span>
+                      {row.count} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2.5 bg-[#EFF4FA] rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${pct}%`, backgroundColor: row.color }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Quick Actions Row */}
         <div>
           <h2 className="text-base font-bold text-[#0B1C39] mb-4">
             Quick Actions
@@ -184,9 +324,9 @@ export default function StudentDashboardPage() {
                 <Link
                   key={qa.title}
                   href={qa.href}
-                  className="bg-white rounded-2xl border border-slate-200 hover:border-[#0D5EF4] p-5 transition-all group"
+                  className="bg-white rounded-2xl border border-slate-200 hover:border-[#0D5EF4] p-5 transition-all group shadow-xs"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-[#0D5EF4] text-white flex items-center justify-center mb-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#EFF7FF] group-hover:bg-[#0D5EF4] text-[#0D5EF4] group-hover:text-white flex items-center justify-center mb-3 transition-colors">
                     <Icon className="w-5 h-5" />
                   </div>
                   <h3 className="text-sm font-bold text-[#0B1C39] group-hover:text-[#0D5EF4]">
@@ -199,7 +339,7 @@ export default function StudentDashboardPage() {
           </div>
         </div>
 
-        {/* Recent Activity + Notifications */}
+        {/* Recent Activity + Latest Alerts (mirrors Admin bottom split) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
@@ -207,23 +347,48 @@ export default function StudentDashboardPage() {
                 Recent Activity
               </h2>
               <Link
-                href="/student/applications"
+                href="/student/results"
                 className="text-xs font-bold text-[#0D5EF4] hover:underline"
               >
-                View Applications
+                All Results
               </Link>
             </div>
 
-            <div className="mt-4 space-y-4">
+            <div className="mt-4 space-y-3.5">
               {applications.length === 0 && results.length === 0 ? (
                 <EmptyState
                   compact
                   icon={ClipboardList}
                   title="No recent activity yet"
-                  description="Submit an admission profiling application or attempt a mock test to see your activity here."
+                  description="Attempt a mock test or submit an admission application to track your progress here."
                 />
               ) : (
                 <>
+                  {results.slice(0, 3).map((res) => (
+                    <div
+                      key={res.id}
+                      className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[#FAFCFF] border border-slate-100"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <Award className="w-4 h-4" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-bold text-[#0B1C39] truncate">
+                            {res.testTitle}
+                          </p>
+                          <span className="text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                            {res.score} / {res.maxMarks}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#5C6B7F]">
+                          Accuracy {res.accuracyPercentage}% • Submitted{" "}
+                          {res.submittedAt}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+
                   {applications.slice(0, 2).map((app) => (
                     <div
                       key={app.id}
@@ -234,7 +399,7 @@ export default function StudentDashboardPage() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-sm font-bold text-[#0B1C39]">
+                          <p className="text-sm font-bold text-[#0B1C39] truncate">
                             Application {app.referenceNumber} ({app.stream})
                           </p>
                           <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
@@ -244,31 +409,6 @@ export default function StudentDashboardPage() {
                         <p className="mt-1 text-xs text-[#5C6B7F]">
                           Counselor: {app.assignedCounselor} • Updated{" "}
                           {app.lastUpdated}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-
-                  {results.slice(0, 2).map((res) => (
-                    <div
-                      key={res.id}
-                      className="flex items-start gap-3.5 p-3.5 rounded-xl bg-[#FAFCFF] border border-slate-100"
-                    >
-                      <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                        <Award className="w-4 h-4" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-sm font-bold text-[#0B1C39]">
-                            {res.testTitle}
-                          </p>
-                          <span className="text-xs font-extrabold text-emerald-700">
-                            {res.score} / {res.maxMarks}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-[#5C6B7F]">
-                          Accuracy {res.accuracyPercentage}% • Attempted{" "}
-                          {res.submittedAt}
                         </p>
                       </div>
                     </div>
@@ -287,7 +427,7 @@ export default function StudentDashboardPage() {
                 href="/student/notifications"
                 className="text-xs font-bold text-[#0D5EF4] hover:underline"
               >
-                All Alerts
+                View All
               </Link>
             </div>
             <div className="mt-4 space-y-3">
@@ -295,11 +435,11 @@ export default function StudentDashboardPage() {
                 <EmptyState
                   compact
                   icon={Bell}
-                  title="No alerts yet"
-                  description="Exam deadlines and counseling updates will appear here."
+                  title="No notifications yet"
+                  description="Exam schedules and admission updates will appear here."
                 />
               ) : (
-                notifications.slice(0, 3).map((n) => (
+                notifications.slice(0, 4).map((n) => (
                   <div
                     key={n.id}
                     className="p-3.5 rounded-xl bg-[#FAFCFF] border border-slate-100"
@@ -320,15 +460,6 @@ export default function StudentDashboardPage() {
                   </div>
                 ))
               )}
-            </div>
-            <div className="mt-4 pt-3 border-t border-slate-100">
-              <Link
-                href="/student/test-papers"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D5EF4] hover:underline"
-              >
-                <span>Take a Free Sample Mock Test</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
             </div>
           </div>
         </div>
