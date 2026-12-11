@@ -475,8 +475,18 @@ export interface BackendOrderItemDto {
   id?: string;
   itemType: string;
   itemId?: string;
-  title?: string;
-  price: number;
+  referenceId?: string;
+  title?: string | null;
+  itemTitle?: string | null;
+  itemName?: string | null;
+  name?: string | null;
+  price?: number | null;
+  unitPrice?: number | null;
+  totalPrice?: number | null;
+  amount?: number | null;
+  itemPrice?: number | null;
+  lineTotal?: number | null;
+  quantity?: number | null;
 }
 
 export interface BackendOrderResponse {
@@ -649,12 +659,28 @@ export function mapBackendOrderToFrontend(
   const date = o.createdAt ? o.createdAt.split("T")[0] : new Date().toISOString().split("T")[0];
   const mappedItems =
     o.items && o.items.length > 0
-      ? o.items.map((it) => ({
-          id: it.itemId || it.id || o.id,
-          itemType: mapBackendOrderItemType(it.itemType),
-          title: it.title || `Order #${o.orderNumber}`,
-          price: Number(it.price ?? 0),
-        }))
+      ? o.items.map((it) => {
+          const resolvedTitle =
+            it.title ||
+            it.itemTitle ||
+            it.itemName ||
+            it.name ||
+            `Order #${o.orderNumber}`;
+          const rawPrice =
+            it.price ??
+            it.unitPrice ??
+            it.totalPrice ??
+            it.amount ??
+            it.itemPrice ??
+            it.lineTotal ??
+            (o.items && o.items.length === 1 ? o.subtotalAmount : 0);
+          return {
+            id: it.itemId || it.referenceId || it.id || o.id,
+            itemType: mapBackendOrderItemType(it.itemType),
+            title: resolvedTitle,
+            price: Number(rawPrice ?? 0),
+          };
+        })
       : [
           {
             id: o.id,
