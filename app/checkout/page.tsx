@@ -102,12 +102,13 @@ export default function CheckoutPage() {
   const {
     cart,
     removeFromCart,
+    clearCart,
     coupons,
     currentUser,
     authHydrated,
     logout,
     studentProfile,
-    recordVerifiedRazorpayOrder,
+    refreshStudentOrders,
   } = usePlatform();
 
   const [couponInput, setCouponInput] = useState("");
@@ -198,27 +199,25 @@ export default function CheckoutPage() {
         );
       }
 
-      // Create backend order record first when /api/v1/orders is available
-      let backendOrderId: string | undefined;
-      try {
-        const createdBackendOrder = await createOrderApi({
-          userId: currentUser.id,
-          couponCode: appliedCouponCode || undefined,
-          subtotalAmount: subtotal,
-          discountAmount: discount,
-          totalAmount: total,
-          items: cart.map((item) => ({
-            itemType: item.itemType,
-            itemId: item.id,
-            title: item.title,
-            price: item.price,
-          })),
-        });
-        backendOrderId = createdBackendOrder.id;
-      } catch {
-        // Fallback if POST /api/v1/orders is not yet enabled on backend
+      // Step 1: Persist Order in Spring Boot PostgreSQL before opening Razorpay
+      const createdBackendOrder = await createOrderApi({
+        userId: currentUser.id,
+        ...(appliedCouponCode ? { couponCode: appliedCouponCode } : {}),
+        discountAmount: discount,
+        items: cart.map((item) => ({
+          itemType: item.itemType,
+          itemId: item.id,
+          title: item.title,
+          price: item.price,
+        })),
+      });
+
+      const backendOrderId = createdBackendOrder?.id;
+      if (!backendOrderId) {
+        throw new Error("Server did not return a valid order ID.");
       }
 
+      // Step 2: Create Razorpay order linked to backendOrderId
       const orderRes = await createRazorpayOrderApi({
         amount: amountInPaise,
         currency: "INR",
@@ -246,11 +245,11 @@ export default function CheckoutPage() {
         },
         handler: async (paymentResponse) => {
           try {
+            // Step 3: Verify payment signature and mark order PAID on backend
             const verifyRes = await verifyRazorpayPaymentApi({
               razorpay_order_id: paymentResponse.razorpay_order_id,
               razorpay_payment_id: paymentResponse.razorpay_payment_id,
               razorpay_signature: paymentResponse.razorpay_signature,
-              paymentMethod: "RAZORPAY",
               orderId: backendOrderId,
             });
 
@@ -260,16 +259,35 @@ export default function CheckoutPage() {
               );
             }
 
-            const order = recordVerifiedRazorpayOrder({
+            // Refresh student's verified orders from PostgreSQL to unlock purchased items
+            const { matchedOrder } = await refreshStudentOrders(backendOrderId);
+            const fallbackSummary: Order = {
+              id: createdBackendOrder.orderNumber || backendOrderId,
+              studentId: currentUser.id,
+              studentName: currentUser.fullName,
+              items: [...cart],
               subtotal,
               discountAmount: discount,
               totalAmount: total,
               couponCode: appliedCouponCode || undefined,
-              razorpayOrderId: verifyRes.razorpay_order_id,
-              razorpayPaymentId: verifyRes.razorpay_payment_id,
-              backendOrderId,
-            });
-            setCreatedOrder(order);
+              status: "Payment Successful",
+              payment: {
+                id: verifyRes.razorpay_payment_id,
+                orderId: createdBackendOrder.orderNumber || backendOrderId,
+                gateway: "razorpay",
+                razorpayOrderId: verifyRes.razorpay_order_id,
+                razorpayPaymentId: verifyRes.razorpay_payment_id,
+                amount: total,
+                status: "Payment Successful",
+                verifiedByBackend: true,
+                createdAt: new Date().toISOString().split("T")[0],
+              },
+              createdAt: new Date().toISOString().split("T")[0],
+              isDemoOrder: false,
+            };
+
+            clearCart();
+            setCreatedOrder(matchedOrder ?? fallbackSummary);
           } catch (verifyErr) {
             setCheckoutError(
               verifyErr instanceof Error

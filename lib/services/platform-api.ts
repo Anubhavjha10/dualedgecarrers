@@ -499,9 +499,7 @@ export interface BackendOrderResponse {
 export interface CreateOrderPayload {
   userId: string;
   couponCode?: string;
-  subtotalAmount: number;
   discountAmount: number;
-  totalAmount: number;
   items: Array<{
     itemType: "course" | "test_paper" | "test_series" | "package";
     itemId: string;

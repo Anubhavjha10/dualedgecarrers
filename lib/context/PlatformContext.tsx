@@ -268,17 +268,11 @@ interface PlatformContextValue {
   clearCart: () => void;
   orders: Order[];
   refreshAdminOrders: () => Promise<void>;
+  refreshStudentOrders: (
+    matchOrderId?: string
+  ) => Promise<{ orders: Order[]; matchedOrder: Order | null }>;
   coupons: Coupon[];
   upsertCoupon: (coupon: Coupon) => void;
-  recordVerifiedRazorpayOrder: (payload: {
-    subtotal: number;
-    discountAmount: number;
-    totalAmount: number;
-    couponCode?: string;
-    razorpayOrderId: string;
-    razorpayPaymentId: string;
-    backendOrderId?: string;
-  }) => Order;
 
   // Notifications & Website Content
   notifications: PlatformNotification[];
@@ -389,33 +383,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         activeStudents.map((s) => [s.id, s.fullName || s.email || s.mobile])
       );
 
-      const localAdminOrders: Order[] = [];
-      if (typeof window !== "undefined") {
-        try {
-          for (let i = 0; i < window.localStorage.length; i += 1) {
-            const k = window.localStorage.key(i);
-            if (k && k.startsWith("dualedge_orders_v1_")) {
-              const parsed = JSON.parse(
-                window.localStorage.getItem(k) || "[]"
-              ) as Order[];
-              if (Array.isArray(parsed)) {
-                for (const ord of parsed) {
-                  localAdminOrders.push({
-                    ...ord,
-                    studentName:
-                      ord.studentName ||
-                      studentNameMap.get(ord.studentId) ||
-                      `Student (${ord.studentId.slice(0, 8)})`,
-                  });
-                }
-              }
-            }
-          }
-        } catch {
-          // Ignore local storage errors
-        }
-      }
-
       let backendAdminOrders: BackendOrderResponse[] = [];
       try {
         backendAdminOrders = await getAllOrdersApi();
@@ -437,21 +404,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         )
       );
 
-      setOrders((prev) => {
-        const merged = [...mappedAdminOrders];
-        for (const extra of [...localAdminOrders, ...prev]) {
-          const exists = merged.some(
-            (m) =>
-              m.id === extra.id ||
-              (Boolean(m.payment.razorpayOrderId) &&
-                m.payment.razorpayOrderId === extra.payment.razorpayOrderId)
-          );
-          if (!exists) merged.push(extra);
-        }
-        return merged.sort((a, b) =>
+      setOrders(
+        mappedAdminOrders.sort((a, b) =>
           (b.createdAt || "").localeCompare(a.createdAt || "")
-        );
-      });
+        )
+      );
     },
     []
   );
@@ -564,47 +521,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         // Ignore notification fetch failure
       }
 
-      let localUserOrders: Order[] = [];
-      try {
-        const rawLocalOrders = window.localStorage.getItem(
-          `dualedge_orders_v1_${user.id}`
-        );
-        if (rawLocalOrders) {
-          const parsed = JSON.parse(rawLocalOrders) as Order[];
-          if (Array.isArray(parsed)) localUserOrders = parsed;
-        }
-      } catch {
-        localUserOrders = [];
-      }
-
       try {
         const backendOrders = await getUserOrdersApi(user.id);
         const mapped = backendOrders.map((o) =>
           mapBackendOrderToFrontend(o, user.fullName)
         );
-        setOrders((prev) => {
-          const merged = [...mapped];
-          for (const extra of [...localUserOrders, ...prev]) {
-            const exists = merged.some(
-              (m) =>
-                m.id === extra.id ||
-                (Boolean(m.payment.razorpayOrderId) &&
-                  m.payment.razorpayOrderId === extra.payment.razorpayOrderId)
-            );
-            if (!exists) merged.push(extra);
-          }
-          return merged;
-        });
+        setOrders(mapped);
       } catch {
-        if (localUserOrders.length > 0) {
-          setOrders((prev) => {
-            const merged = [...localUserOrders];
-            for (const extra of prev) {
-              if (!merged.some((m) => m.id === extra.id)) merged.push(extra);
-            }
-            return merged;
-          });
-        }
+        setOrders([]);
       }
 
       try {
@@ -1449,81 +1373,67 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   };
 
-  const recordVerifiedRazorpayOrder: PlatformContextValue["recordVerifiedRazorpayOrder"] =
-    ({
-      subtotal,
-      discountAmount,
-      totalAmount,
-      couponCode,
-      razorpayOrderId,
-      razorpayPaymentId,
-      backendOrderId,
-    }) => {
-      const today = new Date().toISOString().split("T")[0];
-      const orderId =
-        backendOrderId || `ORD-RZP-${Math.floor(1000 + Math.random() * 8999)}`;
-      const uid = currentUser?.id ?? studentProfile.userId;
-      const purchasedItems = [...cart];
-      const verifiedOrder: Order = {
-        id: orderId,
-        studentId: uid,
-        studentName: currentUser?.fullName ?? studentProfile.fullName,
-        items: purchasedItems,
-        subtotal,
-        discountAmount,
-        totalAmount,
-        couponCode,
-        status: "Payment Successful",
-        payment: {
-          id: razorpayPaymentId,
-          orderId,
-          gateway: "razorpay",
-          razorpayOrderId,
-          razorpayPaymentId,
-          amount: totalAmount,
-          status: "Payment Successful",
-          verifiedByBackend: true,
-          createdAt: today,
-        },
-        createdAt: today,
-        isDemoOrder: false,
-      };
-      setOrders((prev) => {
-        const nextOrders = [
-          verifiedOrder,
-          ...prev.filter((o) => o.id !== verifiedOrder.id),
-        ];
-        if (uid && typeof window !== "undefined") {
-          try {
-            window.localStorage.setItem(
-              `dualedge_orders_v1_${uid}`,
-              JSON.stringify(
-                nextOrders.filter((o) => o.studentId === uid)
-              )
-            );
-          } catch {
-            // Ignore storage errors
-          }
-        }
-        return nextOrders;
-      });
-
-      const unlockedCourses: string[] = [];
-      for (const item of purchasedItems) {
-        if (item.itemType === "course") unlockedCourses.push(item.id);
-        if (item.itemType === "package") {
+  // Keep enrolledCourseIds synced cleanly with verified paid backend orders
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== "student") {
+      setEnrolledCourseIds([]);
+      return;
+    }
+    const unlocked: string[] = [];
+    for (const ord of orders) {
+      if (
+        ord.studentId !== currentUser.id ||
+        ord.status !== "Payment Successful" ||
+        !ord.payment.verifiedByBackend
+      ) {
+        continue;
+      }
+      for (const item of ord.items) {
+        if (item.itemType === "course") {
+          unlocked.push(item.id);
+        } else if (item.itemType === "package") {
           const pkg = packages.find((p) => p.id === item.id);
-          if (pkg) unlockedCourses.push(...pkg.includedCourseIds);
+          if (pkg) unlocked.push(...pkg.includedCourseIds);
         }
       }
-      if (unlockedCourses.length > 0) {
-        setEnrolledCourseIds((prev) =>
-          Array.from(new Set([...prev, ...unlockedCourses]))
+    }
+    setEnrolledCourseIds(Array.from(new Set(unlocked)));
+  }, [orders, currentUser, packages]);
+
+  const refreshStudentOrders: PlatformContextValue["refreshStudentOrders"] =
+    async (matchOrderId?: string) => {
+      if (!currentUser || !UUID_REGEX.test(currentUser.id)) {
+        return { orders: [], matchedOrder: null };
+      }
+      const backendOrders = await getUserOrdersApi(currentUser.id);
+      const mapped = backendOrders.map((o) =>
+        mapBackendOrderToFrontend(o, currentUser.fullName)
+      );
+      setOrders(mapped);
+
+      let matchedOrder: Order | null = null;
+      if (matchOrderId) {
+        const rawMatch = backendOrders.find(
+          (raw) =>
+            raw.id === matchOrderId || raw.orderNumber === matchOrderId
         );
+        if (rawMatch) {
+          matchedOrder = mapBackendOrderToFrontend(
+            rawMatch,
+            currentUser.fullName
+          );
+        } else {
+          matchedOrder =
+            mapped.find(
+              (o) =>
+                o.id === matchOrderId ||
+                o.payment.orderId === matchOrderId ||
+                o.payment.id === matchOrderId
+            ) ?? null;
+        }
       }
 
-      setCart([]);
-      return verifiedOrder;
+      return { orders: mapped, matchedOrder };
     };
 
   const markNotificationRead = (id: string) => {
@@ -1634,9 +1544,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         clearCart,
         orders,
         refreshAdminOrders,
+        refreshStudentOrders,
         coupons,
         upsertCoupon,
-        recordVerifiedRazorpayOrder,
         notifications,
         markNotificationRead,
         markAllNotificationsRead,
