@@ -476,6 +476,8 @@ export interface BackendOrderItemDto {
   itemType: string;
   itemId?: string;
   referenceId?: string;
+  productId?: string;
+  targetId?: string;
   title?: string | null;
   itemTitle?: string | null;
   itemName?: string | null;
@@ -675,7 +677,13 @@ export function mapBackendOrderToFrontend(
             it.lineTotal ??
             (o.items && o.items.length === 1 ? o.subtotalAmount : 0);
           return {
-            id: it.itemId || it.referenceId || it.id || o.id,
+            id:
+              it.itemId ||
+              it.referenceId ||
+              it.productId ||
+              it.targetId ||
+              it.id ||
+              o.id,
             itemType: mapBackendOrderItemType(it.itemType),
             title: resolvedTitle,
             price: Number(rawPrice ?? 0),
@@ -1005,6 +1013,12 @@ export async function updateCouponStatusApi(
   return apiV1Request<BackendCouponResponse>(`/api/v1/coupons/${id}/status`, {
     method: "PATCH",
     body: JSON.stringify({ isActive }),
+  });
+}
+
+export async function deleteCouponApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/coupons/${id}`, {
+    method: "DELETE",
   });
 }
 

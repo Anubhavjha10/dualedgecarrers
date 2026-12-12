@@ -7,8 +7,10 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   BookOpen,
+  CheckCircle2,
   Clock,
   FileText,
+  Lock,
   ShoppingBag,
 } from "lucide-react";
 import type { Course } from "@/lib/types/platform";
@@ -16,9 +18,12 @@ import { usePlatform } from "@/lib/context/PlatformContext";
 
 export default function CourseCard({ course }: { course: Course }) {
   const router = useRouter();
-  const { addToCart } = usePlatform();
+  const { currentUser, addToCart, isItemPurchased } = usePlatform();
+  const purchased = isItemPurchased("course", course.id, course.title);
+  const isAdminSession = currentUser?.role === "admin";
 
   const handleEnroll = () => {
+    if (purchased || isAdminSession) return;
     addToCart({
       id: course.id,
       itemType: "course",
@@ -125,14 +130,29 @@ export default function CourseCard({ course }: { course: Course }) {
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
 
-          <button
-            type="button"
-            onClick={handleEnroll}
-            className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-3 rounded-full transition-colors"
-          >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span>Enroll Now</span>
-          </button>
+          {purchased ? (
+            <Link
+              href="/student/courses"
+              className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 px-3 rounded-full transition-colors"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Enrolled</span>
+            </Link>
+          ) : isAdminSession ? (
+            <span className="inline-flex items-center justify-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold py-2.5 px-2.5 rounded-full">
+              <Lock className="w-3 h-3" />
+              <span>Student Only</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleEnroll}
+              className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-3 rounded-full transition-colors"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Enroll Now</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

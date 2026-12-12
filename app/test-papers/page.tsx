@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import {
   Award,
   BookOpen,
+  CheckCircle2,
   ChevronRight,
   Layers,
+  Lock,
   Search,
   ShoppingBag,
   Sparkles,
@@ -26,12 +28,15 @@ const MAIN_FILTERS = ["All", "Engineering", "Medical", "Other"] as const;
 export default function TestPapersPage() {
   const router = useRouter();
   const {
+    currentUser,
     testPapers,
     testCategories,
     courseSubCategories,
     testSeries,
     addToCart,
+    isItemPurchased,
   } = usePlatform();
+  const isAdminSession = currentUser?.role === "admin";
 
   const [mainFilter, setMainFilter] =
     useState<(typeof MAIN_FILTERS)[number]>("All");
@@ -426,22 +431,37 @@ export default function TestPapersPage() {
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        addToCart({
-                          id: bundle.id,
-                          itemType: "test_series",
-                          title: bundle.title,
-                          price: bundle.discountedPrice,
-                        });
-                        router.push("/checkout");
-                      }}
-                      className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-xs transition-colors"
-                    >
-                      <ShoppingBag className="w-4 h-4" />
-                      <span>Unlock Bundle</span>
-                    </button>
+                    {isItemPurchased("test_series", bundle.id, bundle.title) ? (
+                      <Link
+                        href="/student/my-tests"
+                        className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-xs transition-colors"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Purchased • Attempt Tests</span>
+                      </Link>
+                    ) : isAdminSession ? (
+                      <span className="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-4 py-2.5 rounded-xl">
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Student Only</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addToCart({
+                            id: bundle.id,
+                            itemType: "test_series",
+                            title: bundle.title,
+                            price: bundle.discountedPrice,
+                          });
+                          router.push("/checkout");
+                        }}
+                        className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-xs transition-colors"
+                      >
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>Unlock Bundle</span>
+                      </button>
+                    )}
                   </div>
                 </StaggerItem>
               ))}

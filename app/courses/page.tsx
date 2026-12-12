@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Layers, Package, Search, ShoppingBag } from "lucide-react";
+import { CheckCircle2, Layers, Lock, Package, Search, ShoppingBag } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
 import SectionHeading from "@/components/sections/SectionHeading";
 import CourseCard from "@/components/courses/CourseCard";
@@ -23,7 +24,15 @@ const TABS: Array<"All" | CourseMainCategory> = [
 
 export default function CoursesPage() {
   const router = useRouter();
-  const { courses, courseSubCategories, packages, addToCart } = usePlatform();
+  const {
+    currentUser,
+    courses,
+    courseSubCategories,
+    packages,
+    addToCart,
+    isItemPurchased,
+  } = usePlatform();
+  const isAdminSession = currentUser?.role === "admin";
 
   const [selectedCategory, setSelectedCategory] = useState<
     "All" | CourseMainCategory
@@ -231,22 +240,37 @@ export default function CoursesPage() {
                         ₹{pkg.originalPrice.toLocaleString("en-IN")}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        addToCart({
-                          id: pkg.id,
-                          itemType: "package",
-                          title: pkg.title,
-                          price: pkg.discountedPrice,
-                        });
-                        router.push("/checkout");
-                      }}
-                      className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
-                    >
-                      <ShoppingBag className="w-4 h-4" />
-                      <span>Enroll Package</span>
-                    </button>
+                    {isItemPurchased("package", pkg.id, pkg.title) ? (
+                      <Link
+                        href="/student/courses"
+                        className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Already Purchased</span>
+                      </Link>
+                    ) : isAdminSession ? (
+                      <span className="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-4 py-2.5 rounded-full">
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Student Only</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addToCart({
+                            id: pkg.id,
+                            itemType: "package",
+                            title: pkg.title,
+                            price: pkg.discountedPrice,
+                          });
+                          router.push("/checkout");
+                        }}
+                        className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
+                      >
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>Enroll Package</span>
+                      </button>
+                    )}
                   </div>
                 </StaggerItem>
               ))}

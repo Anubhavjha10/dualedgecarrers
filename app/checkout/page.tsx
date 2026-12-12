@@ -109,6 +109,7 @@ export default function CheckoutPage() {
     logout,
     studentProfile,
     refreshStudentOrders,
+    isItemPurchased,
   } = usePlatform();
 
   const [couponInput, setCouponInput] = useState("");
@@ -179,6 +180,15 @@ export default function CheckoutPage() {
         currentUser?.role === "admin"
           ? "Admin accounts cannot make purchases. Please switch to a Student account."
           : "Please sign in or create a student account before paying so your purchased tests & courses stay linked to your account."
+      );
+      return;
+    }
+    const alreadyOwned = cart.filter((item) =>
+      isItemPurchased(item.itemType, item.id, item.title)
+    );
+    if (alreadyOwned.length > 0) {
+      setCheckoutError(
+        `Already purchased: ${alreadyOwned.map((i) => i.title).join(", ")}. Remove purchased items before paying.`
       );
       return;
     }

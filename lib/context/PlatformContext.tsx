@@ -101,6 +101,7 @@ import {
   addCourseSubCategoryApi,
   createCoursePackageApi,
   createTrainingCourseApi,
+  deleteCouponApi,
   deleteCoursePackageApi,
   deleteCourseSubCategoryApi,
   deleteTrainingCourseApi,
@@ -259,6 +260,11 @@ interface PlatformContextValue {
     answers: Record<string, number | null>;
     timeTakenSeconds: number;
   }) => Promise<TestResult | null>;
+  isItemPurchased: (
+    itemType: OrderItem["itemType"],
+    id: string,
+    title?: string
+  ) => boolean;
   isTestUnlocked: (testPaper: TestPaper) => boolean;
 
   // Cart, Checkout, Orders & Coupons
@@ -273,6 +279,9 @@ interface PlatformContextValue {
   ) => Promise<{ orders: Order[]; matchedOrder: Order | null }>;
   coupons: Coupon[];
   upsertCoupon: (coupon: Coupon) => void;
+  upsertCouponAsync: (coupon: Coupon) => Promise<Coupon>;
+  toggleCouponStatusAsync: (id: string, isActive: boolean) => Promise<Coupon>;
+  deleteCouponAsync: (id: string) => Promise<void>;
 
   // Notifications & Website Content
   notifications: PlatformNotification[];
@@ -1300,37 +1309,81 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     return result;
   };
 
+  const isItemPurchased = useCallback(
+    (
+      itemType: OrderItem["itemType"],
+      id: string,
+      title?: string
+    ): boolean => {
+      const uid = currentUser?.id ?? studentProfile.userId;
+      if (!uid) return false;
+      const normalizedTitle = title?.trim().toLowerCase();
+
+      return orders.some((ord) => {
+        if (
+          ord.studentId !== uid ||
+          ord.status !== "Payment Successful" ||
+          !ord.payment.verifiedByBackend
+        ) {
+          return false;
+        }
+
+        return ord.items.some((it) => {
+          const directMatch =
+            it.id === id ||
+            (Boolean(normalizedTitle) &&
+              !it.title.startsWith("Order #") &&
+              it.title.trim().toLowerCase() === normalizedTitle &&
+              it.itemType === itemType);
+          if (directMatch) return true;
+
+          if (itemType === "test_paper") {
+            if (it.itemType === "test_series") {
+              const bundle = testSeries.find((b) => b.id === it.id);
+              return Boolean(bundle?.testPaperIds.includes(id));
+            }
+            if (it.itemType === "package") {
+              const pkg = packages.find((p) => p.id === it.id);
+              return Boolean(pkg?.includedTestIds.includes(id));
+            }
+          }
+
+          if (itemType === "course" && it.itemType === "package") {
+            const pkg = packages.find((p) => p.id === it.id);
+            return Boolean(pkg?.includedCourseIds.includes(id));
+          }
+
+          return false;
+        });
+      });
+    },
+    [currentUser?.id, studentProfile.userId, orders, testSeries, packages]
+  );
+
   const isTestUnlocked = (testPaper: TestPaper): boolean => {
     if (testPaper.isFree) return true;
-    const uid = currentUser?.id ?? studentProfile.userId;
-    if (!uid) return false;
-    return orders.some((ord) => {
-      if (
-        ord.studentId !== uid ||
-        ord.status !== "Payment Successful" ||
-        !ord.payment.verifiedByBackend
-      ) {
-        return false;
-      }
-      return ord.items.some((it) => {
-        if (it.id === testPaper.id) return true;
-        if (it.itemType === "test_series") {
-          const bundle = testSeries.find((b) => b.id === it.id);
-          return Boolean(bundle?.testPaperIds.includes(testPaper.id));
-        }
-        if (it.itemType === "package") {
-          const pkg = packages.find((p) => p.id === it.id);
-          return Boolean(pkg?.includedTestIds.includes(testPaper.id));
-        }
-        return false;
-      });
-    });
+    return isItemPurchased("test_paper", testPaper.id, testPaper.title);
   };
 
   // Cart & Orders
   const addToCart = (item: OrderItem) => {
-    setCart((prev) => (prev.some((i) => i.id === item.id) ? prev : [...prev, item]));
+    if (currentUser?.role === "admin") return;
+    if (isItemPurchased(item.itemType, item.id, item.title)) return;
+    setCart((prev) =>
+      prev.some((i) => i.id === item.id) ? prev : [...prev, item]
+    );
   };
+
+  // Automatically drop any item from cart once verified as purchased
+  useEffect(() => {
+    if (!cartHydrated || cart.length === 0) return;
+    const filtered = cart.filter(
+      (item) => !isItemPurchased(item.itemType, item.id, item.title)
+    );
+    if (filtered.length !== cart.length) {
+      setCart(filtered);
+    }
+  }, [cart, cartHydrated, isItemPurchased]);
 
   const removeFromCart = (id: string) => {
     setCart((prev) => prev.filter((i) => i.id !== id));
@@ -1338,39 +1391,73 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = () => setCart([]);
 
-  const upsertCoupon = (coupon: Coupon) => {
-    const existing = coupons.find((c) => c.id === coupon.id);
+  const upsertCouponAsync = async (coupon: Coupon): Promise<Coupon> => {
+    const prevCoupons = coupons;
     setCoupons((prev) => {
       const exists = prev.some((c) => c.id === coupon.id);
       if (exists) return prev.map((c) => (c.id === coupon.id ? coupon : c));
       return [coupon, ...prev];
     });
 
+    try {
+      const saved = await upsertCouponApi({
+        code: coupon.code,
+        discountPercent: coupon.discountPercent,
+        description: coupon.description,
+        active: coupon.isActive,
+        expiryDate: coupon.expiryDate,
+      });
+      const mapped = mapBackendCouponToFrontend(saved);
+      setCoupons((prev) => [
+        mapped,
+        ...prev.filter((c) => c.id !== coupon.id && c.id !== mapped.id),
+      ]);
+      return mapped;
+    } catch (err) {
+      setCoupons(prevCoupons);
+      throw err;
+    }
+  };
+
+  const toggleCouponStatusAsync = async (
+    id: string,
+    isActive: boolean
+  ): Promise<Coupon> => {
+    const prevCoupons = coupons;
+    setCoupons((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, isActive } : c))
+    );
+    try {
+      const saved = await updateCouponStatusApi(id, isActive);
+      const mapped = mapBackendCouponToFrontend(saved);
+      setCoupons((prev) => prev.map((c) => (c.id === mapped.id ? mapped : c)));
+      return mapped;
+    } catch (err) {
+      setCoupons(prevCoupons);
+      throw err;
+    }
+  };
+
+  const deleteCouponAsync = async (id: string): Promise<void> => {
+    const prevCoupons = coupons;
+    setCoupons((prev) => prev.filter((c) => c.id !== id));
+    if (UUID_REGEX.test(id)) {
+      try {
+        await deleteCouponApi(id);
+      } catch (err) {
+        setCoupons(prevCoupons);
+        throw err;
+      }
+    }
+  };
+
+  const upsertCoupon = (coupon: Coupon) => {
+    const existing = coupons.find((c) => c.id === coupon.id);
     if (existing && UUID_REGEX.test(coupon.id) && existing.isActive !== coupon.isActive) {
-      void updateCouponStatusApi(coupon.id, coupon.isActive)
-        .then((saved) => {
-          const mapped = mapBackendCouponToFrontend(saved);
-          setCoupons((prev) => prev.map((c) => (c.id === mapped.id ? mapped : c)));
-        })
-        .catch(() => {});
+      void toggleCouponStatusAsync(coupon.id, coupon.isActive).catch(() => {});
       return;
     }
-
-    void upsertCouponApi({
-      code: coupon.code,
-      discountPercent: coupon.discountPercent,
-      description: coupon.description,
-      active: coupon.isActive,
-      expiryDate: coupon.expiryDate,
-    })
-      .then((saved) => {
-        const mapped = mapBackendCouponToFrontend(saved);
-        setCoupons((prev) => [
-          mapped,
-          ...prev.filter((c) => c.id !== coupon.id && c.id !== mapped.id),
-        ]);
-      })
-      .catch(() => {});
+    void upsertCouponAsync(coupon).catch(() => {});
   };
 
   // Keep enrolledCourseIds synced cleanly with verified paid backend orders
@@ -1537,6 +1624,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         upsertTestSeries,
         results,
         submitTestAttempt,
+        isItemPurchased,
         isTestUnlocked,
         cart,
         addToCart,
@@ -1547,6 +1635,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         refreshStudentOrders,
         coupons,
         upsertCoupon,
+        upsertCouponAsync,
+        toggleCouponStatusAsync,
+        deleteCouponAsync,
         notifications,
         markNotificationRead,
         markAllNotificationsRead,

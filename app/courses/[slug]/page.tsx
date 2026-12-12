@@ -13,6 +13,7 @@ import {
   FileText,
   GraduationCap,
   Layers,
+  Lock,
   ShoppingBag,
 } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
@@ -21,7 +22,7 @@ import { usePlatform } from "@/lib/context/PlatformContext";
 export default function CourseDetailPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
-  const { courses, addToCart } = usePlatform();
+  const { currentUser, courses, addToCart, isItemPurchased } = usePlatform();
   const [activeTab, setActiveTab] = useState<
     "overview" | "syllabus" | "outcomes"
   >("overview");
@@ -48,7 +49,11 @@ export default function CourseDetailPage() {
     );
   }
 
+  const purchased = isItemPurchased("course", course.id, course.title);
+  const isAdminSession = currentUser?.role === "admin";
+
   const handleEnrollNow = () => {
+    if (purchased || isAdminSession) return;
     addToCart({
       id: course.id,
       itemType: "course",
@@ -254,14 +259,29 @@ export default function CourseDetailPage() {
                 </div>
 
                 <div className="mt-5 space-y-3">
-                  <button
-                    type="button"
-                    onClick={handleEnrollNow}
-                    className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    <span>Enroll Now</span>
-                  </button>
+                  {purchased ? (
+                    <Link
+                      href="/student/courses"
+                      className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-emerald-600/20 transition-all"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Already Enrolled — Go to My Courses</span>
+                    </Link>
+                  ) : isAdminSession ? (
+                    <div className="w-full flex items-center justify-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold py-3 rounded-full">
+                      <Lock className="w-4 h-4" />
+                      <span>Student Account Required to Enroll</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleEnrollNow}
+                      className="w-full flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>Enroll Now</span>
+                    </button>
+                  )}
 
                   <Link
                     href="/test-papers"
