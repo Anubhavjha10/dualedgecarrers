@@ -58,6 +58,7 @@ import {
   getUserNotificationsApi,
   getUserOrdersApi,
   getUsersByRoleApi,
+  getCurrentUserApi,
   loginApi,
   logoutApi,
   mapAppStatusToBackendEnquiryStatus,
@@ -586,6 +587,32 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+
+  // Restore session from shared cross-subdomain cookie (`dualedge_access_token`)
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const hasCookie = document.cookie
+      .split("; ")
+      .some((row) => row.startsWith("dualedge_access_token="));
+    if (!hasCookie) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const backendUser = await getCurrentUserApi();
+        if (cancelled) return;
+        const mappedUser = mapBackendUserToFrontend(backendUser);
+        applyAuthenticatedUser(mappedUser);
+        await syncUserWorkspace(mappedUser);
+      } catch {
+        // Token invalid or expired; leave as signed out
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyAuthenticatedUser, syncUserWorkspace]);
 
   const loginWithBackend: PlatformContextValue["loginWithBackend"] = async ({
     identifier,
