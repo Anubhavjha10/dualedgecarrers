@@ -68,9 +68,15 @@ export default function CourseCard({ course }: { course: Course }) {
               {course.duration}
             </span>
             <span className="inline-flex items-center gap-1">
-              <FileText className="w-3.5 h-3.5 text-[#0D5EF4]" />
-              {course.testPapersCount} Test Papers
+              <BookOpen className="w-3.5 h-3.5 text-[#0D5EF4]" />
+              {course.includedSubjects.length} Subjects
             </span>
+            {course.testPapersCount > 0 && (
+              <span className="inline-flex items-center gap-1">
+                <FileText className="w-3.5 h-3.5 text-[#0D5EF4]" />
+                {course.testPapersCount} Mock Tests
+              </span>
+            )}
           </div>
 
           <h3 className="text-lg font-bold text-[#0B1C39] leading-snug line-clamp-2">
