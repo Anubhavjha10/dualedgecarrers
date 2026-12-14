@@ -58,7 +58,6 @@ import {
   getUserNotificationsApi,
   getUserOrdersApi,
   getUsersByRoleApi,
-  getCurrentUserApi,
   loginApi,
   logoutApi,
   mapAppStatusToBackendEnquiryStatus,
