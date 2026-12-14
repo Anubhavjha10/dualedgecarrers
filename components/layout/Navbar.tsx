@@ -164,7 +164,7 @@ export default function Navbar() {
         {/* Center: Primary Navigation Links */}
         <nav
           aria-label="Primary Navigation"
-          className="hidden lg:flex flex-1 items-center justify-center gap-1 xl:gap-2 mx-4"
+          className="hidden lg:flex flex-1 items-center justify-center gap-0.5 xl:gap-1.5 mx-2 xl:mx-3 min-w-0"
         >
           {NAV_ITEMS.map((item) => {
             const isActive =
@@ -215,10 +215,10 @@ export default function Navbar() {
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
 
-          <div className="hidden md:flex items-center gap-3.5 h-full bg-[#0D5EF4] nav-diagonal-wedge pl-10 pr-5 lg:pr-7 xl:pr-9 text-white">
+          <div className="hidden md:flex items-center gap-3 h-full bg-[#0D5EF4] nav-diagonal-wedge pl-8 lg:pl-9 pr-4 lg:pr-6 xl:pr-7 text-white shrink-0">
             <a
               href={BRAND.helplines[0].tel}
-              className="hidden xl:flex items-center gap-1.5 text-xs font-semibold text-white/95 hover:text-white transition-colors"
+              className="hidden 2xl:flex items-center gap-1.5 text-xs font-semibold text-white/95 hover:text-white transition-colors whitespace-nowrap"
               title={`Call ${BRAND.helplines[0].display}`}
             >
               <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white/15">
