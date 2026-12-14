@@ -15,6 +15,7 @@
   html {
     scroll-behavior: smooth;
     overflow-x: clip;
+    scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: #cbd5e1 transparent;
   }
