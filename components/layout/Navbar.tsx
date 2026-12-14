@@ -4,8 +4,9 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { ChevronDown, LogIn, Menu, Phone, X, ArrowRight } from "lucide-react";
+import { ChevronDown, LayoutDashboard, LogIn, Menu, Phone, X, ArrowRight } from "lucide-react";
 import { BRAND, NAV_ITEMS } from "@/lib/site-data";
+import { usePlatform } from "@/lib/context/PlatformContext";
 
 const STUDENT_PORTAL_URL = "https://students.dualedgecareers.com";
 
@@ -39,6 +40,7 @@ const SERVICE_DROPDOWN_LINKS = [
 
 export default function Navbar() {
   const pathname = usePathname();
+  const { currentUser } = usePlatform();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -196,13 +198,27 @@ export default function Navbar() {
 
         {/* Right: Login + Signature Diagonal Blue Wedge (flush to right viewport edge) + Mobile Toggle */}
         <div className="flex items-center h-full shrink-0">
-          <a
-            href={STUDENT_PORTAL_URL}
-            className="hidden md:inline-flex items-center gap-1.5 mr-2.5 lg:mr-3 px-4 py-2 rounded-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            <span>Login</span>
-          </a>
+          {currentUser ? (
+            <a
+              href={
+                currentUser.role === "admin"
+                  ? "/admin"
+                  : `${STUDENT_PORTAL_URL}/student/dashboard`
+              }
+              className="hidden md:inline-flex items-center gap-1.5 mr-2.5 lg:mr-3 px-4 py-2 rounded-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+            >
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>{currentUser.role === "admin" ? "Admin" : "Dashboard"}</span>
+            </a>
+          ) : (
+            <a
+              href={STUDENT_PORTAL_URL}
+              className="hidden md:inline-flex items-center gap-1.5 mr-2.5 lg:mr-3 px-4 py-2 rounded-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Login</span>
+            </a>
+          )}
 
           {/* Tablet Menu Toggle (placed left of blue wedge so blue panel touches right edge) */}
           <button
