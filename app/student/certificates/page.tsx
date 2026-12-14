@@ -25,8 +25,8 @@ export default function StudentCertificatesPage() {
             title="No technical certification tracks listed yet"
             description="Pre-college technical tracks and completion records will appear here once published."
             action={{
-              label: "Explore Technical Certifications",
-              href: "/technical-certifications",
+              label: "Explore Courses",
+              href: "/student/courses",
             }}
           />
         ) : (

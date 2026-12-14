@@ -34,7 +34,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "About Us", href: "/about" },
   { label: "Engineering", href: "/engineering-admissions" },
   { label: "Medical", href: "/medical-admissions" },
-  { label: "Certifications", href: "/technical-certifications" },
   { label: "Admission Profiling", href: "/admission-profiling" },
   { label: "Contact", href: "/contact" },
 ];
@@ -92,14 +91,6 @@ export const HOMEPAGE_SERVICE_CARDS = [
       "Structured guidance for NTA NEET-UG, MBBS, BDS, AYUSH (BAMS, BHMS, BUMS, BSMS), and Allied Healthcare.",
     href: "/medical-admissions",
     iconKey: "stethoscope" as const,
-  },
-  {
-    title: "Technical Certifications",
-    tag: "Pre-College Edge",
-    description:
-      "Industry-oriented pre-college modules in Python for AI & Data Science, Java, MATLAB, Superlog, and GenAI.",
-    href: "/technical-certifications",
-    iconKey: "code" as const,
   },
   {
     title: "Admission Form Assistance",

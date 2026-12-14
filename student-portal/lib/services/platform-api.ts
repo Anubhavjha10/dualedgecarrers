@@ -1,0 +1,1777 @@
+import { apiRequest, apiV1Request } from "@/lib/services/api-client";
+import { updateStoredTokens } from "@/lib/services/auth-storage";
+import type { ApplicationStatus, Inquiry, StreamType, User } from "@/lib/types/platform";
+
+export type BackendEnquiryType =
+  | "EXAM_FORM_FILLING"
+  | "MANAGEMENT_QUOTA_ADMISSION"
+  | "DIRECT_ADMISSION"
+  | "STUDY_MATERIAL"
+  | "GENERAL";
+
+export type BackendEnquiryStatus =
+  | "NEW"
+  | "CONTACTED"
+  | "FOLLOW_UP_SCHEDULED"
+  | "CONVERTED"
+  | "LOST"
+  | "CLOSED";
+
+export interface CreateEnquiryPayload {
+  studentName: string;
+  phone: string;
+  email?: string;
+  enquiryType: BackendEnquiryType;
+  targetExam?: string;
+  targetCollege?: string;
+  targetCourse?: string;
+  source?: string;
+  notes?: string;
+}
+
+export interface BackendEnquiryResponse {
+  id: string;
+  studentName: string;
+  phone: string;
+  email: string | null;
+  enquiryType: BackendEnquiryType;
+  targetExam: string | null;
+  targetCollege: string | null;
+  targetCourse: string | null;
+  constituencyId: string | null;
+  constituencyName: string | null;
+  schoolId: string | null;
+  schoolName: string | null;
+  assignedStaffId: string | null;
+  assignedStaffName: string | null;
+  status: BackendEnquiryStatus;
+  source: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpdateEnquiryStatusPayload {
+  status: BackendEnquiryStatus;
+  assignedStaffId?: string;
+  notes?: string;
+}
+
+export interface RazorpayConfigResponse {
+  key_id: string;
+}
+
+export interface RazorpayCreateOrderPayload {
+  amount: number; // in paise (minimum 100)
+  currency?: string;
+  receipt?: string;
+  orderId?: string;
+}
+
+export interface RazorpayCreateOrderResponse {
+  order_id: string;
+  amount: number;
+  currency: string;
+  receipt: string;
+  key_id: string;
+}
+
+export interface RazorpayVerifyPaymentPayload {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+  paymentMethod?: string;
+  orderId?: string;
+}
+
+export interface RazorpayVerifyPaymentResponse {
+  verified: boolean;
+  status: string;
+  message: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+}
+
+const ENQUIRY_STATUS_TO_APP_STATUS: Record<BackendEnquiryStatus, ApplicationStatus> = {
+  NEW: "Submitted",
+  CONTACTED: "Under Review",
+  FOLLOW_UP_SCHEDULED: "Counseling In Progress",
+  CONVERTED: "Admission Guidance Completed",
+  LOST: "Closed",
+  CLOSED: "Closed",
+};
+
+const APP_STATUS_TO_ENQUIRY_STATUS: Record<ApplicationStatus, BackendEnquiryStatus> = {
+  Submitted: "NEW",
+  "Under Review": "CONTACTED",
+  "Counselor Assigned": "CONTACTED",
+  "Documents Required": "FOLLOW_UP_SCHEDULED",
+  "Counseling In Progress": "FOLLOW_UP_SCHEDULED",
+  "Admission Guidance Completed": "CONVERTED",
+  Closed: "CLOSED",
+};
+
+export function mapFrontendApplicationTypeToEnquiryType(
+  appType: "Engineering" | "Medical" | "Technical" | "General"
+): BackendEnquiryType {
+  switch (appType) {
+    case "Engineering":
+    case "Medical":
+      return "DIRECT_ADMISSION";
+    case "Technical":
+      return "STUDY_MATERIAL";
+    default:
+      return "GENERAL";
+  }
+}
+
+function mapEnquiryTypeToVertical(
+  enquiryType: BackendEnquiryType,
+  targetCourse: string | null,
+  notes: string | null
+): Inquiry["applicationType"] {
+  const combined = `${targetCourse ?? ""} ${notes ?? ""}`.toLowerCase();
+  if (combined.includes("neet") || combined.includes("medical") || combined.includes("mbbs")) {
+    return "Medical";
+  }
+  if (
+    combined.includes("python") ||
+    combined.includes("java") ||
+    combined.includes("matlab") ||
+    combined.includes("certification") ||
+    enquiryType === "STUDY_MATERIAL"
+  ) {
+    return "Technical";
+  }
+  if (
+    combined.includes("jee") ||
+    combined.includes("engineering") ||
+    combined.includes("bitsat") ||
+    enquiryType === "DIRECT_ADMISSION" ||
+    enquiryType === "MANAGEMENT_QUOTA_ADMISSION"
+  ) {
+    return "Engineering";
+  }
+  return "General";
+}
+
+export function mapBackendEnquiryToFrontend(e: BackendEnquiryResponse): Inquiry {
+  return {
+    id: e.id,
+    studentId: e.id,
+    studentName: e.studentName,
+    studentPhone: e.phone,
+    applicationType: mapEnquiryTypeToVertical(e.enquiryType, e.targetCourse, e.notes),
+    selectedCourse: e.targetCourse || e.targetExam || e.enquiryType.replace(/_/g, " "),
+    message: e.notes || "Admission inquiry submitted.",
+    submissionDate: e.createdAt ? e.createdAt.split("T")[0] : new Date().toISOString().split("T")[0],
+    currentStatus: ENQUIRY_STATUS_TO_APP_STATUS[e.status] ?? "Submitted",
+    assignedCounselor: e.assignedStaffName || "Unassigned",
+    lastUpdated: e.updatedAt ? e.updatedAt.split("T")[0] : new Date().toISOString().split("T")[0],
+    internalNotes: e.notes ?? undefined,
+  };
+}
+
+export function mapAppStatusToBackendEnquiryStatus(
+  status: ApplicationStatus
+): BackendEnquiryStatus {
+  return APP_STATUS_TO_ENQUIRY_STATUS[status] ?? "NEW";
+}
+
+export async function createEnquiryApi(
+  payload: CreateEnquiryPayload
+): Promise<BackendEnquiryResponse> {
+  return apiV1Request<BackendEnquiryResponse>("/api/v1/enquiries", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getEnquiriesApi(): Promise<BackendEnquiryResponse[]> {
+  return apiV1Request<BackendEnquiryResponse[]>("/api/v1/enquiries", {
+    method: "GET",
+  });
+}
+
+export async function updateEnquiryStatusApi(
+  id: string,
+  payload: UpdateEnquiryStatusPayload
+): Promise<BackendEnquiryResponse> {
+  return apiV1Request<BackendEnquiryResponse>(`/api/v1/enquiries/${id}/status`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getRazorpayKeyApi(): Promise<RazorpayConfigResponse> {
+  return apiRequest<RazorpayConfigResponse>("/api/razorpay-key", {
+    method: "GET",
+  });
+}
+
+export async function createRazorpayOrderApi(
+  payload: RazorpayCreateOrderPayload
+): Promise<RazorpayCreateOrderResponse> {
+  return apiRequest<RazorpayCreateOrderResponse>("/api/create-order", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function verifyRazorpayPaymentApi(
+  payload: RazorpayVerifyPaymentPayload
+): Promise<RazorpayVerifyPaymentResponse> {
+  return apiRequest<RazorpayVerifyPaymentResponse>("/api/verify-payment", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export type BackendUserRole = "ADMIN" | "STAFF" | "STUDENT";
+export type BackendUserStatus = "ACTIVE" | "INACTIVE";
+
+export interface BackendUserResponse {
+  id: string;
+  fullName: string;
+  email: string;
+  role: BackendUserRole;
+  status: BackendUserStatus;
+  phone: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackendAuthResponse {
+  accessToken: string;
+  refreshToken: string;
+  tokenType: string;
+  expiresInSeconds: number;
+  user: BackendUserResponse;
+}
+
+export interface RegisterStudentPayload {
+  fullName: string;
+  email: string;
+  password: string;
+  phone: string;
+}
+
+export interface LoginPayload {
+  identifier: string;
+  password: string;
+}
+
+export function mapBackendUserToFrontend(
+  user: BackendUserResponse,
+  interestedStream: StreamType = "Engineering"
+): User {
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    mobile: user.phone,
+    whatsapp: user.phone,
+    role: user.role === "STUDENT" ? "student" : "admin",
+    interestedStream,
+    isActive: user.status === "ACTIVE",
+    createdAt: user.createdAt
+      ? user.createdAt.split("T")[0]
+      : new Date().toISOString().split("T")[0],
+  };
+}
+
+export async function registerStudentApi(
+  payload: RegisterStudentPayload
+): Promise<BackendAuthResponse> {
+  return apiV1Request<BackendAuthResponse>("/api/v1/auth/register", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    skipAuth: true,
+    skipRefresh: true,
+  });
+}
+
+export async function loginApi(
+  payload: LoginPayload
+): Promise<BackendAuthResponse> {
+  return apiV1Request<BackendAuthResponse>("/api/v1/auth/login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    skipAuth: true,
+    skipRefresh: true,
+  });
+}
+
+export async function logoutApi(refreshToken: string | null): Promise<void> {
+  await apiV1Request<null>("/api/v1/auth/logout", {
+    method: "POST",
+    body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+    skipAuth: true,
+    skipRefresh: true,
+  });
+}
+
+export async function getCurrentUserApi(): Promise<BackendUserResponse> {
+  return apiV1Request<BackendUserResponse>("/api/v1/auth/me", {
+    method: "GET",
+  });
+}
+
+import type {
+  AdmissionApplication,
+  Order,
+  OrderStatus,
+  PlatformNotification,
+  StudentProfile,
+} from "@/lib/types/platform";
+
+export type BackendGender = "MALE" | "FEMALE";
+
+export interface BackendStudentProfileResponse {
+  id: string;
+  userId: string;
+  fullName: string | null;
+  email: string | null;
+  constituencyId: string | null;
+  constituencyName: string | null;
+  schoolId: string | null;
+  schoolName: string | null;
+  targetExam: string | null;
+  dateOfBirth: string | null;
+  gender: BackendGender | null;
+  category: string | null;
+  fatherName: string | null;
+  fatherPhone: string | null;
+  fatherOccupation: string | null;
+  motherName: string | null;
+  motherPhone: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertStudentProfilePayload {
+  constituencyId?: string | null;
+  schoolId?: string | null;
+  targetExam?: string | null;
+  dateOfBirth?: string | null;
+  gender?: BackendGender | null;
+  category?: string | null;
+  fatherName?: string | null;
+  fatherPhone?: string | null;
+  fatherOccupation?: string | null;
+  motherName?: string | null;
+  motherPhone?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: number | null;
+}
+
+export interface BackendAcademicRecordResponse {
+  id: string;
+  studentId: string;
+  academicLevel: string;
+  schoolName: string | null;
+  boardName: string | null;
+  passingYear: number | null;
+  totalMarks: number | null;
+  obtainedMarks: number | null;
+  percentage: number | null;
+  createdAt: string;
+}
+
+export interface AddAcademicRecordPayload {
+  academicLevel: string;
+  schoolName?: string;
+  boardName?: string;
+  passingYear?: number;
+  totalMarks?: number;
+  obtainedMarks?: number;
+  percentage?: number;
+}
+
+export type BackendNotificationType =
+  | "APPLICATION"
+  | "ADMISSION"
+  | "ENQUIRY"
+  | "PAYMENT"
+  | "SYSTEM";
+
+export interface BackendNotificationResponse {
+  id: string;
+  userId: string;
+  title: string;
+  message: string;
+  notificationType: BackendNotificationType;
+  referenceType: string | null;
+  referenceId: string | null;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface SendNotificationPayload {
+  userId: string;
+  title: string;
+  message: string;
+  notificationType: BackendNotificationType;
+  referenceType?: string;
+  referenceId?: string;
+}
+
+export type BackendApplicationStatus =
+  | "DRAFT"
+  | "PENDING_PAYMENT"
+  | "SUBMITTED"
+  | "IN_REVIEW"
+  | "DOCUMENTS_REQUIRED"
+  | "IN_PROGRESS"
+  | "COMPLETED"
+  | "REJECTED"
+  | "CANCELLED";
+
+export interface BackendApplicationServiceResponse {
+  id: string;
+  name: string;
+  serviceCode: string;
+  description: string | null;
+  examId: string | null;
+  baseFee: number;
+  gstPercentage: number;
+  isActive: boolean;
+}
+
+export interface BackendStudentApplicationResponse {
+  id: string;
+  studentId: string;
+  applicationServiceId: string;
+  orderId: string | null;
+  applicationNumber: string | null;
+  examSession: string | null;
+  status: BackendApplicationStatus;
+  serviceFee: number;
+  gstAmount: number;
+  totalAmount: number;
+  assignedStaffId: string | null;
+  remarks: string | null;
+  submittedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BackendOrderStatus =
+  | "CREATED"
+  | "PENDING_PAYMENT"
+  | "PAID"
+  | "FAILED"
+  | "CANCELLED"
+  | "REFUNDED";
+
+export interface BackendOrderItemDto {
+  id?: string;
+  itemType: string;
+  itemId?: string;
+  referenceId?: string;
+  productId?: string;
+  targetId?: string;
+  title?: string | null;
+  itemTitle?: string | null;
+  itemName?: string | null;
+  name?: string | null;
+  price?: number | null;
+  unitPrice?: number | null;
+  totalPrice?: number | null;
+  amount?: number | null;
+  itemPrice?: number | null;
+  lineTotal?: number | null;
+  quantity?: number | null;
+}
+
+export interface BackendOrderResponse {
+  id: string;
+  orderNumber: string;
+  userId: string;
+  subtotalAmount: number;
+  discountAmount: number;
+  gstAmount: number;
+  totalAmount: number;
+  orderStatus: BackendOrderStatus;
+  couponCode?: string | null;
+  razorpayOrderId?: string | null;
+  razorpayPaymentId?: string | null;
+  items?: BackendOrderItemDto[] | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateOrderPayload {
+  userId: string;
+  couponCode?: string;
+  discountAmount: number;
+  items: Array<{
+    itemType: "course" | "test_paper" | "test_series" | "package";
+    itemId: string;
+    title: string;
+    price: number;
+  }>;
+}
+
+export function mapBackendProfileToFrontend(
+  p: BackendStudentProfileResponse,
+  prev: StudentProfile
+): StudentProfile {
+  return {
+    ...prev,
+    userId: p.userId,
+    fullName: p.fullName || prev.fullName,
+    email: p.email || prev.email,
+    dateOfBirth: p.dateOfBirth || "",
+    gender: p.gender === "MALE" ? "Male" : p.gender === "FEMALE" ? "Female" : "",
+    category: p.category || "General",
+    parentName: p.fatherName || p.motherName || "",
+    parentPhone: p.fatherPhone || p.motherPhone || "",
+    domicileState: p.state || "",
+    cityAndAddress: [p.address, p.city, p.pincode ? String(p.pincode) : ""]
+      .filter(Boolean)
+      .join(", "),
+    schoolName: p.schoolName || prev.schoolName,
+    preferredExams: p.targetExam
+      ? p.targetExam
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : prev.preferredExams,
+  };
+}
+
+const NOTIF_TYPE_TO_CATEGORY: Record<
+  BackendNotificationType,
+  PlatformNotification["category"]
+> = {
+  APPLICATION: "Counseling",
+  ADMISSION: "Counseling",
+  ENQUIRY: "Counseling",
+  PAYMENT: "System",
+  SYSTEM: "Exam Alert",
+};
+
+export function mapCategoryToBackendNotificationType(
+  category: PlatformNotification["category"]
+): BackendNotificationType {
+  switch (category) {
+    case "Counseling":
+      return "ADMISSION";
+    case "Test Series":
+      return "APPLICATION";
+    case "Exam Alert":
+    case "System":
+    default:
+      return "SYSTEM";
+  }
+}
+
+export function mapBackendNotificationToFrontend(
+  n: BackendNotificationResponse
+): PlatformNotification {
+  return {
+    id: n.id,
+    title: n.title,
+    message: n.message,
+    category: NOTIF_TYPE_TO_CATEGORY[n.notificationType] ?? "System",
+    date: n.createdAt ? n.createdAt.split("T")[0] : new Date().toISOString().split("T")[0],
+    isRead: Boolean(n.isRead),
+  };
+}
+
+const BACKEND_APP_STATUS_MAP: Record<BackendApplicationStatus, ApplicationStatus> = {
+  DRAFT: "Submitted",
+  PENDING_PAYMENT: "Submitted",
+  SUBMITTED: "Submitted",
+  IN_REVIEW: "Under Review",
+  DOCUMENTS_REQUIRED: "Documents Required",
+  IN_PROGRESS: "Counseling In Progress",
+  COMPLETED: "Admission Guidance Completed",
+  REJECTED: "Closed",
+  CANCELLED: "Closed",
+};
+
+export function mapBackendApplicationToFrontend(
+  a: BackendStudentApplicationResponse,
+  studentName: string,
+  serviceName?: string
+): AdmissionApplication {
+  const created = a.createdAt ? a.createdAt.split("T")[0] : new Date().toISOString().split("T")[0];
+  const updated = a.updatedAt ? a.updatedAt.split("T")[0] : created;
+  const mappedStatus = BACKEND_APP_STATUS_MAP[a.status] ?? "Submitted";
+  return {
+    id: a.id,
+    referenceNumber: a.applicationNumber || a.id.slice(0, 8).toUpperCase(),
+    studentId: a.studentId,
+    studentName,
+    stream: serviceName || "Admission Guidance",
+    targetExams: a.examSession ? [a.examSession] : [],
+    packages: serviceName ? [serviceName] : [],
+    certifications: [],
+    targetSegment: "All Eligible Institutes",
+    annualFeeBudget: `₹${Number(a.totalAmount ?? 0).toLocaleString("en-IN")}`,
+    status: mappedStatus,
+    assignedCounselor: a.assignedStaffId ? "Assigned Counselor" : "Pending Assignment",
+    priority: "Warm",
+    internalNotes: a.remarks ?? undefined,
+    submittedAt: created,
+    lastUpdated: updated,
+    timeline: [
+      {
+        status: mappedStatus,
+        date: updated,
+        note: a.remarks || `Application status: ${mappedStatus}`,
+      },
+    ],
+  };
+}
+
+const BACKEND_ORDER_STATUS_MAP: Record<BackendOrderStatus, OrderStatus> = {
+  CREATED: "Pending",
+  PENDING_PAYMENT: "Pending",
+  PAID: "Payment Successful",
+  FAILED: "Failed",
+  CANCELLED: "Failed",
+  REFUNDED: "Refunded",
+};
+
+function mapBackendOrderItemType(
+  raw: string
+): "course" | "test_paper" | "test_series" | "package" {
+  const lower = raw.toLowerCase();
+  if (lower.includes("test_paper") || lower === "testpaper") return "test_paper";
+  if (lower.includes("test_series") || lower === "testseries") return "test_series";
+  if (lower.includes("course")) return "course";
+  return "package";
+}
+
+export function mapBackendOrderToFrontend(
+  o: BackendOrderResponse,
+  studentName: string
+): Order {
+  const mappedStatus = BACKEND_ORDER_STATUS_MAP[o.orderStatus] ?? "Pending";
+  const date = o.createdAt ? o.createdAt.split("T")[0] : new Date().toISOString().split("T")[0];
+  const mappedItems =
+    o.items && o.items.length > 0
+      ? o.items.map((it) => {
+          const resolvedTitle =
+            it.title ||
+            it.itemTitle ||
+            it.itemName ||
+            it.name ||
+            `Order #${o.orderNumber}`;
+          const rawPrice =
+            it.price ??
+            it.unitPrice ??
+            it.totalPrice ??
+            it.amount ??
+            it.itemPrice ??
+            it.lineTotal ??
+            (o.items && o.items.length === 1 ? o.subtotalAmount : 0);
+          return {
+            id:
+              it.itemId ||
+              it.referenceId ||
+              it.productId ||
+              it.targetId ||
+              it.id ||
+              o.id,
+            itemType: mapBackendOrderItemType(it.itemType),
+            title: resolvedTitle,
+            price: Number(rawPrice ?? 0),
+          };
+        })
+      : [
+          {
+            id: o.id,
+            itemType: "package" as const,
+            title: `Order #${o.orderNumber}`,
+            price: Number(o.totalAmount ?? 0),
+          },
+        ];
+  return {
+    id: o.orderNumber || o.id,
+    studentId: o.userId,
+    studentName,
+    items: mappedItems,
+    subtotal: Number(o.subtotalAmount ?? 0),
+    discountAmount: Number(o.discountAmount ?? 0),
+    totalAmount: Number(o.totalAmount ?? 0),
+    couponCode: o.couponCode ?? undefined,
+    status: mappedStatus,
+    payment: {
+      id: o.razorpayPaymentId || o.id,
+      orderId: o.orderNumber || o.id,
+      gateway: "razorpay",
+      razorpayOrderId: o.razorpayOrderId ?? undefined,
+      razorpayPaymentId: o.razorpayPaymentId ?? undefined,
+      amount: Number(o.totalAmount ?? 0),
+      status: mappedStatus,
+      verifiedByBackend: mappedStatus === "Payment Successful",
+      createdAt: date,
+    },
+    createdAt: date,
+    isDemoOrder: false,
+  };
+}
+
+export async function getStudentProfileByUserIdApi(
+  userId: string
+): Promise<BackendStudentProfileResponse> {
+  return apiV1Request<BackendStudentProfileResponse>(
+    `/api/v1/students/by-user/${userId}`,
+    { method: "GET" }
+  );
+}
+
+export async function upsertStudentProfileByUserIdApi(
+  userId: string,
+  payload: UpsertStudentProfilePayload
+): Promise<BackendStudentProfileResponse> {
+  return apiV1Request<BackendStudentProfileResponse>(
+    `/api/v1/students/by-user/${userId}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function getAcademicRecordsApi(
+  studentId: string
+): Promise<BackendAcademicRecordResponse[]> {
+  return apiV1Request<BackendAcademicRecordResponse[]>(
+    `/api/v1/students/${studentId}/academic-records`,
+    { method: "GET" }
+  );
+}
+
+export async function addAcademicRecordApi(
+  studentId: string,
+  payload: AddAcademicRecordPayload
+): Promise<BackendAcademicRecordResponse> {
+  return apiV1Request<BackendAcademicRecordResponse>(
+    `/api/v1/students/${studentId}/academic-records`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function deleteAcademicRecordApi(
+  studentId: string,
+  recordId: string
+): Promise<void> {
+  await apiV1Request<null>(
+    `/api/v1/students/${studentId}/academic-records/${recordId}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function getUserNotificationsApi(
+  userId: string
+): Promise<BackendNotificationResponse[]> {
+  return apiV1Request<BackendNotificationResponse[]>(
+    `/api/v1/notifications/user/${userId}`,
+    { method: "GET" }
+  );
+}
+
+export async function markNotificationReadApi(
+  notificationId: string,
+  userId: string
+): Promise<BackendNotificationResponse> {
+  return apiV1Request<BackendNotificationResponse>(
+    `/api/v1/notifications/${notificationId}/read?userId=${encodeURIComponent(userId)}`,
+    { method: "PATCH" }
+  );
+}
+
+export async function markAllNotificationsReadApi(userId: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/notifications/user/${userId}/read-all`, {
+    method: "PATCH",
+  });
+}
+
+export async function sendNotificationApi(
+  payload: SendNotificationPayload
+): Promise<BackendNotificationResponse> {
+  return apiV1Request<BackendNotificationResponse>("/api/v1/notifications", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getApplicationServicesApi(): Promise<
+  BackendApplicationServiceResponse[]
+> {
+  return apiV1Request<BackendApplicationServiceResponse[]>(
+    "/api/v1/application-services",
+    { method: "GET", skipAuth: true }
+  );
+}
+
+export async function createStudentApplicationApi(payload: {
+  studentId: string;
+  applicationServiceId: string;
+  examSession?: string;
+}): Promise<BackendStudentApplicationResponse> {
+  return apiV1Request<BackendStudentApplicationResponse>("/api/v1/applications", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getApplicationsByStudentApi(
+  studentId: string
+): Promise<BackendStudentApplicationResponse[]> {
+  return apiV1Request<BackendStudentApplicationResponse[]>(
+    `/api/v1/applications/student/${studentId}`,
+    { method: "GET" }
+  );
+}
+
+export async function getAllOrdersApi(): Promise<BackendOrderResponse[]> {
+  return apiV1Request<BackendOrderResponse[]>("/api/v1/orders", {
+    method: "GET",
+  });
+}
+
+export async function getUserOrdersApi(
+  userId: string
+): Promise<BackendOrderResponse[]> {
+  return apiV1Request<BackendOrderResponse[]>(`/api/v1/orders/user/${userId}`, {
+    method: "GET",
+  });
+}
+
+function toBackendOrderItemType(
+  itemType: "course" | "test_paper" | "test_series" | "package"
+): "COURSE" | "TEST_PAPER" | "TEST_SERIES" | "PACKAGE" {
+  switch (itemType) {
+    case "test_paper":
+      return "TEST_PAPER";
+    case "test_series":
+      return "TEST_SERIES";
+    case "course":
+      return "COURSE";
+    case "package":
+    default:
+      return "PACKAGE";
+  }
+}
+
+export async function createOrderApi(
+  payload: CreateOrderPayload
+): Promise<BackendOrderResponse> {
+  return apiV1Request<BackendOrderResponse>("/api/v1/orders", {
+    method: "POST",
+    body: JSON.stringify({
+      ...payload,
+      items: payload.items.map((item) => ({
+        ...item,
+        itemType: toBackendOrderItemType(item.itemType),
+      })),
+    }),
+  });
+}
+
+export async function getUsersByRoleApi(
+  role: BackendUserRole
+): Promise<BackendUserResponse[]> {
+  return apiV1Request<BackendUserResponse[]>(`/api/v1/users/role/${role}`, {
+    method: "GET",
+  });
+}
+
+export async function updateUserStatusApi(
+  userId: string,
+  status: BackendUserStatus
+): Promise<BackendUserResponse> {
+  return apiV1Request<BackendUserResponse>(`/api/v1/users/${userId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+import type {
+  Coupon,
+  PublicTestQuestion,
+  TestDifficulty,
+  TestPaper,
+  TestQuestion,
+  TestResult,
+  TestSeriesBundle,
+} from "@/lib/types/platform";
+
+export interface ForgotPasswordResponse {
+  message: string;
+  resetToken: string | null;
+  expiresInSeconds: number;
+}
+
+export async function forgotPasswordApi(
+  identifier: string
+): Promise<ForgotPasswordResponse> {
+  return apiV1Request<ForgotPasswordResponse>("/api/v1/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ identifier }),
+    skipAuth: true,
+    skipRefresh: true,
+  });
+}
+
+export async function resetPasswordApi(payload: {
+  token: string;
+  newPassword: string;
+}): Promise<void> {
+  await apiV1Request<null>("/api/v1/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    skipAuth: true,
+    skipRefresh: true,
+  });
+}
+
+export async function changePasswordApi(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<BackendAuthResponse> {
+  const res = await apiV1Request<BackendAuthResponse>("/api/v1/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  updateStoredTokens({
+    accessToken: res.accessToken,
+    refreshToken: res.refreshToken,
+    user: mapBackendUserToFrontend(res.user),
+  });
+  return res;
+}
+
+export interface BackendCouponResponse {
+  id: string;
+  code: string;
+  discountPercent: number;
+  description: string | null;
+  active: boolean;
+  expiryDate: string;
+}
+
+export interface BackendCouponValidationResponse {
+  valid: boolean;
+  code: string;
+  discountPercent: number;
+  discountAmount: number;
+  finalTotal: number;
+  message: string;
+}
+
+export function mapBackendCouponToFrontend(c: BackendCouponResponse): Coupon {
+  return {
+    id: c.id,
+    code: c.code,
+    discountPercent: c.discountPercent,
+    description: c.description || `${c.discountPercent}% discount code`,
+    isActive: c.active,
+    expiryDate: c.expiryDate,
+  };
+}
+
+export async function getCouponsApi(): Promise<BackendCouponResponse[]> {
+  return apiV1Request<BackendCouponResponse[]>("/api/v1/coupons", {
+    method: "GET",
+  });
+}
+
+export async function upsertCouponApi(payload: {
+  code: string;
+  discountPercent: number;
+  description?: string;
+  active?: boolean;
+  expiryDate: string;
+}): Promise<BackendCouponResponse> {
+  return apiV1Request<BackendCouponResponse>("/api/v1/coupons", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateCouponStatusApi(
+  id: string,
+  isActive: boolean
+): Promise<BackendCouponResponse> {
+  return apiV1Request<BackendCouponResponse>(`/api/v1/coupons/${id}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ isActive }),
+  });
+}
+
+export async function deleteCouponApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/coupons/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function validateCouponApi(payload: {
+  code: string;
+  subtotal: number;
+}): Promise<BackendCouponValidationResponse> {
+  return apiV1Request<BackendCouponValidationResponse>(
+    "/api/v1/coupons/validate",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      skipAuth: true,
+    }
+  );
+}
+
+export type BackendTestDifficulty = "EASY" | "MODERATE" | "HARD";
+export type BackendTestMainCategory = "ENGINEERING" | "MEDICAL" | "OTHER";
+
+export interface BackendTestQuestionResponse {
+  id: string;
+  subject: string;
+  topic: string;
+  difficulty: BackendTestDifficulty;
+  questionText: string;
+  questionImage?: string | null;
+  options: [string, string, string, string];
+  correctOptionIndex: number;
+  explanation: string | null;
+  marks: number;
+  negativeMarks: number;
+}
+
+export interface BackendPublicTestQuestionResponse {
+  id: string;
+  subject: string;
+  topic: string;
+  difficulty: BackendTestDifficulty;
+  questionText: string;
+  questionImage?: string | null;
+  options: [string, string, string, string];
+  marks: number;
+  negativeMarks: number;
+}
+
+export interface BackendTestPaperResponse {
+  id: string;
+  slug: string;
+  title: string;
+  mainCategory: BackendTestMainCategory;
+  examCategory: string;
+  examYear: string;
+  subject: string;
+  totalQuestions: number;
+  maxMarks: number;
+  durationMinutes: number;
+  difficulty: BackendTestDifficulty;
+  price: number;
+  isFree: boolean;
+  isPublished: boolean;
+  isFeatured: boolean;
+  isArchived: boolean;
+  instructions: string[];
+  questionIds: string[];
+}
+
+export interface BackendTestPaperDetailResponse {
+  paper: BackendTestPaperResponse;
+  questions: BackendPublicTestQuestionResponse[];
+}
+
+export interface BackendTestResultResponse {
+  id: string;
+  attemptId: string;
+  studentId: string | null;
+  testPaperId: string;
+  testTitle: string;
+  examCategory: string;
+  score: number;
+  maxMarks: number;
+  correctCount: number;
+  incorrectCount: number;
+  unansweredCount: number;
+  accuracyPercentage: number;
+  timeTakenSeconds: number;
+  submittedAt: string;
+  evaluations: Array<{
+    questionId: string;
+    questionText: string;
+    subject: string;
+    options: [string, string, string, string];
+    selectedIndex: number | null;
+    correctIndex: number;
+    isCorrect: boolean;
+    isUnanswered: boolean;
+    marksAwarded: number;
+    explanation: string | null;
+  }>;
+}
+
+export interface BackendTestSeriesResponse {
+  id: string;
+  title: string;
+  category: BackendTestMainCategory;
+  description: string | null;
+  testPaperIds: string[];
+  originalPrice: number;
+  discountedPrice: number;
+  isPublished: boolean;
+}
+
+function mapDifficultyFromBackend(d: BackendTestDifficulty): TestDifficulty {
+  switch (d) {
+    case "EASY":
+      return "Easy";
+    case "HARD":
+      return "Hard";
+    default:
+      return "Moderate";
+  }
+}
+
+function mapDifficultyToBackend(d: TestDifficulty): BackendTestDifficulty {
+  switch (d) {
+    case "Easy":
+      return "EASY";
+    case "Hard":
+      return "HARD";
+    default:
+      return "MODERATE";
+  }
+}
+
+function mapMainCatFromBackend(
+  c: BackendTestMainCategory
+): TestPaper["mainCategory"] {
+  switch (c) {
+    case "ENGINEERING":
+      return "Engineering";
+    case "MEDICAL":
+      return "Medical";
+    default:
+      return "Other";
+  }
+}
+
+function mapMainCatToBackend(
+  c: TestPaper["mainCategory"]
+): BackendTestMainCategory {
+  switch (c) {
+    case "Engineering":
+      return "ENGINEERING";
+    case "Medical":
+      return "MEDICAL";
+    default:
+      return "OTHER";
+  }
+}
+
+export function mapBackendQuestionToFrontend(
+  q: BackendTestQuestionResponse
+): TestQuestion {
+  return {
+    id: q.id,
+    subject: q.subject,
+    topic: q.topic,
+    difficulty: mapDifficultyFromBackend(q.difficulty),
+    questionText: q.questionText,
+    questionImage: q.questionImage ?? undefined,
+    options: q.options,
+    correctOptionIndex: q.correctOptionIndex,
+    explanation: q.explanation ?? "",
+    marks: q.marks,
+    negativeMarks: q.negativeMarks,
+  };
+}
+
+export function mapBackendPublicQuestionToFrontend(
+  q: BackendPublicTestQuestionResponse
+): PublicTestQuestion {
+  return {
+    id: q.id,
+    subject: q.subject,
+    topic: q.topic,
+    difficulty: mapDifficultyFromBackend(q.difficulty),
+    questionText: q.questionText,
+    questionImage: q.questionImage ?? undefined,
+    options: q.options,
+    marks: q.marks,
+    negativeMarks: q.negativeMarks,
+  };
+}
+
+export function mapBackendTestPaperToFrontend(
+  p: BackendTestPaperResponse
+): TestPaper {
+  return {
+    id: p.id,
+    slug: p.slug,
+    title: p.title,
+    mainCategory: mapMainCatFromBackend(p.mainCategory),
+    examCategory: p.examCategory,
+    examYear: p.examYear,
+    subject: p.subject,
+    totalQuestions: p.totalQuestions,
+    maxMarks: p.maxMarks,
+    durationMinutes: p.durationMinutes,
+    difficulty: mapDifficultyFromBackend(p.difficulty),
+    price: p.price,
+    isFree: p.isFree,
+    isPublished: p.isPublished,
+    isFeatured: p.isFeatured,
+    isArchived: p.isArchived,
+    instructions: p.instructions ?? [],
+    questionIds: p.questionIds ?? [],
+  };
+}
+
+export function mapBackendTestResultToFrontend(
+  r: BackendTestResultResponse
+): TestResult {
+  return {
+    id: r.id,
+    attemptId: r.attemptId,
+    studentId: r.studentId ?? "guest",
+    testPaperId: r.testPaperId,
+    testTitle: r.testTitle,
+    examCategory: r.examCategory,
+    score: r.score,
+    maxMarks: r.maxMarks,
+    correctCount: r.correctCount,
+    incorrectCount: r.incorrectCount,
+    unansweredCount: r.unansweredCount,
+    accuracyPercentage: r.accuracyPercentage,
+    timeTakenSeconds: r.timeTakenSeconds,
+    submittedAt: r.submittedAt
+      ? r.submittedAt.split("T")[0]
+      : new Date().toISOString().split("T")[0],
+    evaluations: (r.evaluations ?? []).map((e) => ({
+      questionId: e.questionId,
+      questionText: e.questionText,
+      subject: e.subject,
+      options: e.options,
+      selectedIndex: e.selectedIndex,
+      correctIndex: e.correctIndex,
+      isCorrect: e.isCorrect,
+      isUnanswered: e.isUnanswered,
+      marksAwarded: e.marksAwarded,
+      explanation: e.explanation ?? "",
+    })),
+  };
+}
+
+export function mapBackendTestSeriesToFrontend(
+  b: BackendTestSeriesResponse
+): TestSeriesBundle {
+  return {
+    id: b.id,
+    title: b.title,
+    category: b.category === "MEDICAL" ? "Medical" : "Engineering",
+    description: b.description ?? "",
+    testPaperIds: b.testPaperIds ?? [],
+    originalPrice: b.originalPrice,
+    discountedPrice: b.discountedPrice,
+    isPublished: b.isPublished,
+  };
+}
+
+export function toBackendQuestionPayload(q: TestQuestion) {
+  return {
+    subject: q.subject,
+    topic: q.topic,
+    difficulty: mapDifficultyToBackend(q.difficulty),
+    questionText: q.questionText,
+    questionImage: q.questionImage || null,
+    options: q.options,
+    correctOptionIndex: q.correctOptionIndex,
+    explanation: q.explanation,
+    marks: q.marks,
+    negativeMarks: q.negativeMarks,
+  };
+}
+
+export function toBackendTestPaperPayload(t: TestPaper) {
+  return {
+    slug: t.slug,
+    title: t.title,
+    mainCategory: mapMainCatToBackend(t.mainCategory),
+    examCategory: t.examCategory,
+    examYear: t.examYear,
+    subject: t.subject,
+    durationMinutes: t.durationMinutes,
+    difficulty: mapDifficultyToBackend(t.difficulty),
+    price: t.price,
+    isFree: t.isFree,
+    isPublished: t.isPublished,
+    isFeatured: Boolean(t.isFeatured),
+    isArchived: Boolean(t.isArchived),
+    instructions: t.instructions,
+    questionIds: t.questionIds,
+  };
+}
+
+export async function getQuestionsApi(): Promise<BackendTestQuestionResponse[]> {
+  return apiV1Request<BackendTestQuestionResponse[]>("/api/v1/questions", {
+    method: "GET",
+  });
+}
+
+export async function createQuestionApi(
+  q: TestQuestion
+): Promise<BackendTestQuestionResponse> {
+  return apiV1Request<BackendTestQuestionResponse>("/api/v1/questions", {
+    method: "POST",
+    body: JSON.stringify(toBackendQuestionPayload(q)),
+  });
+}
+
+export async function updateQuestionApi(
+  id: string,
+  q: TestQuestion
+): Promise<BackendTestQuestionResponse> {
+  return apiV1Request<BackendTestQuestionResponse>(`/api/v1/questions/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(toBackendQuestionPayload(q)),
+  });
+}
+
+export async function bulkImportQuestionsApi(
+  items: TestQuestion[]
+): Promise<BackendTestQuestionResponse[]> {
+  return apiV1Request<BackendTestQuestionResponse[]>("/api/v1/questions/bulk", {
+    method: "POST",
+    body: JSON.stringify(items.map(toBackendQuestionPayload)),
+  });
+}
+
+export async function deleteQuestionApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/questions/${id}`, { method: "DELETE" });
+}
+
+export async function getTestPapersApi(
+  includeAll = false
+): Promise<BackendTestPaperResponse[]> {
+  return apiV1Request<BackendTestPaperResponse[]>(
+    `/api/v1/tests${includeAll ? "?includeAll=true" : ""}`,
+    { method: "GET", skipAuth: !includeAll }
+  );
+}
+
+export async function getTestPaperDetailApi(
+  slugOrId: string
+): Promise<BackendTestPaperDetailResponse> {
+  return apiV1Request<BackendTestPaperDetailResponse>(
+    `/api/v1/tests/${encodeURIComponent(slugOrId)}`,
+    { method: "GET" }
+  );
+}
+
+export async function createTestPaperApi(
+  t: TestPaper
+): Promise<BackendTestPaperResponse> {
+  return apiV1Request<BackendTestPaperResponse>("/api/v1/tests", {
+    method: "POST",
+    body: JSON.stringify(toBackendTestPaperPayload(t)),
+  });
+}
+
+export async function updateTestPaperApi(
+  id: string,
+  t: TestPaper
+): Promise<BackendTestPaperResponse> {
+  return apiV1Request<BackendTestPaperResponse>(`/api/v1/tests/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(toBackendTestPaperPayload(t)),
+  });
+}
+
+export async function deleteTestPaperApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/tests/${id}`, { method: "DELETE" });
+}
+
+export async function submitTestAttemptApi(
+  testPaperId: string,
+  payload: { answers: Record<string, number | null>; timeTakenSeconds: number }
+): Promise<BackendTestResultResponse> {
+  const sanitizedAnswers: Record<string, number> = {};
+  for (const [qid, val] of Object.entries(payload.answers)) {
+    if (val !== null && val !== undefined) {
+      sanitizedAnswers[qid] = val;
+    }
+  }
+  return apiV1Request<BackendTestResultResponse>(
+    `/api/v1/tests/${testPaperId}/submit`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        answers: sanitizedAnswers,
+        timeTakenSeconds: payload.timeTakenSeconds,
+      }),
+    }
+  );
+}
+
+export async function getMyTestResultsApi(): Promise<
+  BackendTestResultResponse[]
+> {
+  return apiV1Request<BackendTestResultResponse[]>("/api/v1/tests/results/me", {
+    method: "GET",
+  });
+}
+
+export async function getTestSeriesApi(
+  includeAll = false
+): Promise<BackendTestSeriesResponse[]> {
+  return apiV1Request<BackendTestSeriesResponse[]>(
+    `/api/v1/test-series${includeAll ? "?includeAll=true" : ""}`,
+    { method: "GET", skipAuth: !includeAll }
+  );
+}
+
+export async function createTestSeriesApi(
+  b: TestSeriesBundle
+): Promise<BackendTestSeriesResponse> {
+  return apiV1Request<BackendTestSeriesResponse>("/api/v1/test-series", {
+    method: "POST",
+    body: JSON.stringify({
+      title: b.title,
+      category: b.category === "Medical" ? "MEDICAL" : "ENGINEERING",
+      description: b.description,
+      originalPrice: b.originalPrice,
+      discountedPrice: b.discountedPrice,
+      isPublished: b.isPublished,
+      testPaperIds: b.testPaperIds,
+    }),
+  });
+}
+
+export async function updateTestSeriesApi(
+  id: string,
+  b: TestSeriesBundle
+): Promise<BackendTestSeriesResponse> {
+  return apiV1Request<BackendTestSeriesResponse>(`/api/v1/test-series/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      title: b.title,
+      category: b.category === "Medical" ? "MEDICAL" : "ENGINEERING",
+      description: b.description,
+      originalPrice: b.originalPrice,
+      discountedPrice: b.discountedPrice,
+      isPublished: b.isPublished,
+      testPaperIds: b.testPaperIds,
+    }),
+  });
+}
+
+import type {
+  Course,
+  CourseMainCategory,
+  CoursePackage,
+} from "@/lib/types/platform";
+
+export type BackendCourseMainCategory = "ENGINEERING" | "MEDICAL" | "TECHNICAL";
+export type BackendPackageCategory =
+  | "ENGINEERING"
+  | "MEDICAL"
+  | "TECHNICAL"
+  | "ALL";
+
+export interface BackendCourseSubCategoryResponse {
+  id: string;
+  mainCategory: BackendCourseMainCategory;
+  name: string;
+}
+
+export interface BackendTrainingCourseResponse {
+  id: string;
+  slug: string;
+  title: string;
+  category: BackendCourseMainCategory;
+  subCategory: string;
+  shortDescription: string | null;
+  overview: string | null;
+  thumbnail: string | null;
+  duration: string | null;
+  includedSubjects: string[];
+  syllabus: string[];
+  learningOutcomes: string[];
+  testPapersCount: number;
+  originalPrice: number;
+  discountedPrice: number;
+  isFeatured: boolean;
+  isPublished: boolean;
+  isArchived: boolean;
+}
+
+export interface BackendCoursePackageResponse {
+  id: string;
+  title: string;
+  category: BackendPackageCategory;
+  description: string | null;
+  includedCourseIds: string[];
+  includedTestIds: string[];
+  duration: string | null;
+  originalPrice: number;
+  discountedPrice: number;
+  isFeatured: boolean;
+  isPublished: boolean;
+}
+
+export function mapCourseMainCategoryFromBackend(
+  cat: BackendCourseMainCategory
+): CourseMainCategory {
+  switch (cat) {
+    case "MEDICAL":
+      return "Medical";
+    case "TECHNICAL":
+      return "Technical";
+    default:
+      return "Engineering";
+  }
+}
+
+export function mapCourseMainCategoryToBackend(
+  cat: CourseMainCategory
+): BackendCourseMainCategory {
+  switch (cat) {
+    case "Medical":
+      return "MEDICAL";
+    case "Technical":
+      return "TECHNICAL";
+    default:
+      return "ENGINEERING";
+  }
+}
+
+export function mapBackendSubCategoriesToRecord(
+  items: BackendCourseSubCategoryResponse[]
+): Record<CourseMainCategory, string[]> {
+  const result: Record<CourseMainCategory, string[]> = {
+    Engineering: [],
+    Medical: [],
+    Technical: [],
+  };
+  for (const item of items) {
+    const key = mapCourseMainCategoryFromBackend(item.mainCategory);
+    if (!result[key].includes(item.name)) {
+      result[key].push(item.name);
+    }
+  }
+  return result;
+}
+
+export function mapBackendTrainingCourseToFrontend(
+  c: BackendTrainingCourseResponse
+): Course {
+  return {
+    id: c.id,
+    slug: c.slug,
+    title: c.title,
+    category: mapCourseMainCategoryFromBackend(c.category),
+    subCategory: c.subCategory,
+    shortDescription: c.shortDescription ?? "",
+    overview: c.overview ?? "",
+    thumbnail: c.thumbnail || "/images/engineering-lab.jpg",
+    duration: c.duration ?? "",
+    includedSubjects: c.includedSubjects ?? [],
+    syllabus: c.syllabus ?? [],
+    learningOutcomes: c.learningOutcomes ?? [],
+    testPapersCount: c.testPapersCount,
+    originalPrice: c.originalPrice,
+    discountedPrice: c.discountedPrice,
+    isFeatured: c.isFeatured,
+    isPublished: c.isPublished,
+    isArchived: c.isArchived,
+  };
+}
+
+export function mapBackendCoursePackageToFrontend(
+  p: BackendCoursePackageResponse
+): CoursePackage {
+  const cat: CoursePackage["category"] =
+    p.category === "ALL"
+      ? "All"
+      : p.category === "MEDICAL"
+        ? "Medical"
+        : p.category === "TECHNICAL"
+          ? "Technical"
+          : "Engineering";
+  return {
+    id: p.id,
+    title: p.title,
+    category: cat,
+    description: p.description ?? "",
+    includedCourseIds: p.includedCourseIds ?? [],
+    includedTestIds: p.includedTestIds ?? [],
+    duration: p.duration ?? "",
+    originalPrice: p.originalPrice,
+    discountedPrice: p.discountedPrice,
+    isFeatured: p.isFeatured,
+    isPublished: p.isPublished,
+  };
+}
+
+function toBackendCoursePayload(c: Course) {
+  return {
+    slug: c.slug,
+    title: c.title,
+    category: mapCourseMainCategoryToBackend(c.category),
+    subCategory: c.subCategory,
+    shortDescription: c.shortDescription,
+    overview: c.overview,
+    thumbnail: c.thumbnail,
+    duration: c.duration,
+    includedSubjects: c.includedSubjects,
+    syllabus: c.syllabus,
+    learningOutcomes: c.learningOutcomes,
+    testPapersCount: c.testPapersCount,
+    originalPrice: c.originalPrice,
+    discountedPrice: c.discountedPrice,
+    isFeatured: c.isFeatured,
+    isPublished: c.isPublished,
+    isArchived: Boolean(c.isArchived),
+  };
+}
+
+function toBackendPackagePayload(p: CoursePackage) {
+  const category: BackendPackageCategory =
+    p.category === "All"
+      ? "ALL"
+      : mapCourseMainCategoryToBackend(p.category);
+  return {
+    title: p.title,
+    category,
+    description: p.description,
+    includedCourseIds: p.includedCourseIds,
+    includedTestIds: p.includedTestIds,
+    duration: p.duration,
+    originalPrice: p.originalPrice,
+    discountedPrice: p.discountedPrice,
+    isFeatured: p.isFeatured,
+    isPublished: p.isPublished,
+  };
+}
+
+export async function getCourseSubCategoriesApi(): Promise<
+  BackendCourseSubCategoryResponse[]
+> {
+  return apiV1Request<BackendCourseSubCategoryResponse[]>(
+    "/api/v1/course-categories",
+    { method: "GET", skipAuth: true }
+  );
+}
+
+export async function addCourseSubCategoryApi(
+  main: CourseMainCategory,
+  name: string
+): Promise<BackendCourseSubCategoryResponse> {
+  return apiV1Request<BackendCourseSubCategoryResponse>(
+    "/api/v1/course-categories",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        mainCategory: mapCourseMainCategoryToBackend(main),
+        name,
+      }),
+    }
+  );
+}
+
+export async function deleteCourseSubCategoryApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/course-categories/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getTrainingCoursesApi(
+  includeAll = false
+): Promise<BackendTrainingCourseResponse[]> {
+  return apiV1Request<BackendTrainingCourseResponse[]>(
+    `/api/v1/training-courses${includeAll ? "?includeAll=true" : ""}`,
+    { method: "GET", skipAuth: !includeAll }
+  );
+}
+
+export async function createTrainingCourseApi(
+  c: Course
+): Promise<BackendTrainingCourseResponse> {
+  return apiV1Request<BackendTrainingCourseResponse>(
+    "/api/v1/training-courses",
+    {
+      method: "POST",
+      body: JSON.stringify(toBackendCoursePayload(c)),
+    }
+  );
+}
+
+export async function updateTrainingCourseApi(
+  id: string,
+  c: Course
+): Promise<BackendTrainingCourseResponse> {
+  return apiV1Request<BackendTrainingCourseResponse>(
+    `/api/v1/training-courses/${id}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(toBackendCoursePayload(c)),
+    }
+  );
+}
+
+export async function deleteTrainingCourseApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/training-courses/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getCoursePackagesApi(
+  includeAll = false
+): Promise<BackendCoursePackageResponse[]> {
+  return apiV1Request<BackendCoursePackageResponse[]>(
+    `/api/v1/course-packages${includeAll ? "?includeAll=true" : ""}`,
+    { method: "GET", skipAuth: !includeAll }
+  );
+}
+
+export async function createCoursePackageApi(
+  p: CoursePackage
+): Promise<BackendCoursePackageResponse> {
+  return apiV1Request<BackendCoursePackageResponse>(
+    "/api/v1/course-packages",
+    {
+      method: "POST",
+      body: JSON.stringify(toBackendPackagePayload(p)),
+    }
+  );
+}
+
+export async function updateCoursePackageApi(
+  id: string,
+  p: CoursePackage
+): Promise<BackendCoursePackageResponse> {
+  return apiV1Request<BackendCoursePackageResponse>(
+    `/api/v1/course-packages/${id}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(toBackendPackagePayload(p)),
+    }
+  );
+}
+
+export async function deleteCoursePackageApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/course-packages/${id}`, {
+    method: "DELETE",
+  });
+}

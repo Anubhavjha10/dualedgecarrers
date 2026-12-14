@@ -136,12 +136,12 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link
-                  href="/login"
+                <a
+                  href="https://students.dualedgecareers.com"
                   className="hover:text-white hover:translate-x-0.5 inline-block transition-all"
                 >
                   Student Login
-                </Link>
+                </a>
               </li>
             </ul>
           </div>

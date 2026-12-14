@@ -93,7 +93,6 @@ const VERTICALS = [
     subtitle: "Python AI • Core Java • MATLAB • Superlog • GenAI",
     description:
       "Pre-college technical certification programs designed to build practical programming, numerical modeling, and hardware verification foundations.",
-    href: "/technical-certifications",
     icon: Code2,
     highlights: [
       "5 Industry-Oriented Pre-College Tracks",
@@ -323,15 +322,17 @@ export default function AboutPage() {
                     </ul>
                   </div>
 
-                  <div className="mt-7 pt-4 border-t border-slate-100">
-                    <Link
-                      href={v.href}
-                      className="inline-flex items-center gap-2 text-sm font-bold text-[#0D5EF4] hover:text-[#0A4BD0]"
-                    >
-                      <span>Explore {v.title}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
-                  </div>
+                  {"href" in v && v.href && (
+                    <div className="mt-7 pt-4 border-t border-slate-100">
+                      <Link
+                        href={v.href}
+                        className="inline-flex items-center gap-2 text-sm font-bold text-[#0D5EF4] hover:text-[#0A4BD0]"
+                      >
+                        <span>Explore {v.title}</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                    </div>
+                  )}
                 </StaggerItem>
               );
             })}

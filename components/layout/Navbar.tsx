@@ -4,8 +4,10 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Menu, Phone, X, ArrowRight } from "lucide-react";
+import { ChevronDown, LogIn, Menu, Phone, X, ArrowRight } from "lucide-react";
 import { BRAND, NAV_ITEMS } from "@/lib/site-data";
+
+const STUDENT_PORTAL_URL = "https://students.dualedgecareers.com";
 
 const SERVICE_DROPDOWN_LINKS = [
   {
@@ -19,11 +21,6 @@ const SERVICE_DROPDOWN_LINKS = [
     description: "NEET-UG, MCC, State & AYUSH Counseling",
   },
   {
-    label: "Technical Certifications",
-    href: "/technical-certifications",
-    description: "Python AI, Java, MATLAB, Superlog & GenAI",
-  },
-  {
     label: "Courses & Packages",
     href: "/courses",
     description: "Preparation tracks & bundled programs",
@@ -35,7 +32,7 @@ const SERVICE_DROPDOWN_LINKS = [
   },
   {
     label: "Student Portal Login",
-    href: "/login",
+    href: STUDENT_PORTAL_URL,
     description: "Track admissions, courses & test results",
   },
 ];
@@ -55,8 +52,7 @@ export default function Navbar() {
 
   const isServiceRoute =
     pathname === "/engineering-admissions" ||
-    pathname === "/medical-admissions" ||
-    pathname === "/technical-certifications";
+    pathname === "/medical-admissions";
 
   return (
     <header
@@ -66,15 +62,15 @@ export default function Navbar() {
           : "bg-white border-slate-100 shadow-[0_2px_16px_rgba(11,28,57,0.04)]"
       }`}
     >
-      <div className="relative flex items-center justify-between w-full h-20 pl-4 sm:pl-6 lg:pl-8 xl:pl-12 pr-0">
+      <div className="relative flex items-center justify-between w-full h-20 pl-3 sm:pl-6 lg:pl-8 xl:pl-12 pr-0 gap-2">
         {/* Left: Official Brand Logo + Services Quick Trigger */}
-        <div className="flex items-center gap-5 shrink-0">
+        <div className="flex items-center gap-3 sm:gap-5 min-w-0 shrink lg:shrink-0">
           <Link
             href="/"
-            className="flex items-center gap-2.5 py-1.5 group focus:outline-none"
+            className="flex items-center gap-2 sm:gap-2.5 py-1.5 group focus:outline-none min-w-0"
             aria-label="DualEdge Careers Home"
           >
-            <div className="relative h-14 w-14 sm:h-15 sm:w-15 shrink-0 overflow-hidden rounded-lg bg-white">
+            <div className="relative h-11 w-11 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-lg bg-white">
               <Image
                 src="/DEC-logo.png"
                 alt="DualEdge Careers Official Logo"
@@ -84,11 +80,11 @@ export default function Navbar() {
                 priority
               />
             </div>
-            <div className="hidden sm:flex flex-col leading-tight">
-              <span className="text-[17px] font-bold tracking-tight text-[#0B1C39] group-hover:text-[#0D5EF4] transition-colors">
+            <div className="flex flex-col leading-tight min-w-0">
+              <span className="text-[14px] sm:text-[17px] font-bold tracking-tight text-[#0B1C39] group-hover:text-[#0D5EF4] transition-colors whitespace-nowrap truncate">
                 DualEdge Careers
               </span>
-              <span className="text-[11px] font-medium text-[#5C6B7F]">
+              <span className="text-[10px] sm:text-[11px] font-medium text-[#5C6B7F] whitespace-nowrap truncate">
                 Zero Missed Opportunities.
               </span>
             </div>
@@ -125,16 +121,32 @@ export default function Navbar() {
                 <div className="bg-white rounded-xl border border-slate-100 shadow-[0_18px_40px_rgba(11,28,57,0.12)] p-2">
                   {SERVICE_DROPDOWN_LINKS.map((item) => {
                     const active = pathname === item.href;
+                    const itemClasses = `block rounded-lg px-3.5 py-2.5 transition-colors ${
+                      active
+                        ? "bg-[#EFF7FF] text-[#0D5EF4]"
+                        : "hover:bg-slate-50 text-[#0B1C39]"
+                    }`;
+                    if (item.href.startsWith("http")) {
+                      return (
+                        <a
+                          key={item.href}
+                          href={item.href}
+                          onClick={() => setServicesOpen(false)}
+                          className={itemClasses}
+                        >
+                          <div className="text-sm font-semibold">{item.label}</div>
+                          <div className="text-xs text-[#5C6B7F] mt-0.5">
+                            {item.description}
+                          </div>
+                        </a>
+                      );
+                    }
                     return (
                       <Link
                         key={item.href}
                         href={item.href}
                         onClick={() => setServicesOpen(false)}
-                        className={`block rounded-lg px-3.5 py-2.5 transition-colors ${
-                          active
-                            ? "bg-[#EFF7FF] text-[#0D5EF4]"
-                            : "hover:bg-slate-50 text-[#0B1C39]"
-                        }`}
+                        className={itemClasses}
                       >
                         <div className="text-sm font-semibold">{item.label}</div>
                         <div className="text-xs text-[#5C6B7F] mt-0.5">
@@ -182,8 +194,16 @@ export default function Navbar() {
           })}
         </nav>
 
-        {/* Right: Signature Diagonal Blue Wedge (flush to right viewport edge) + Mobile Toggle */}
+        {/* Right: Login + Signature Diagonal Blue Wedge (flush to right viewport edge) + Mobile Toggle */}
         <div className="flex items-center h-full shrink-0">
+          <a
+            href={STUDENT_PORTAL_URL}
+            className="hidden md:inline-flex items-center gap-1.5 mr-2.5 lg:mr-3 px-4 py-2 rounded-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Login</span>
+          </a>
+
           {/* Tablet Menu Toggle (placed left of blue wedge so blue panel touches right edge) */}
           <button
             type="button"
@@ -222,17 +242,17 @@ export default function Navbar() {
           </div>
 
           {/* Mobile Controls (< md) */}
-          <div className="flex items-center gap-2 md:hidden pr-4 pl-3">
+          <div className="flex items-center gap-1.5 sm:gap-2 md:hidden pr-3 sm:pr-4 pl-1 shrink-0">
             <Link
               href="/admission-profiling"
-              className="inline-flex items-center gap-1 bg-[#0D5EF4] text-white text-xs font-bold px-3.5 py-2 rounded-full whitespace-nowrap"
+              className="inline-flex items-center gap-1 bg-[#0D5EF4] text-white text-[11px] sm:text-xs font-bold px-3 sm:px-3.5 py-2 rounded-full whitespace-nowrap"
             >
               Apply Now
             </Link>
             <button
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
-              className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 text-[#0B1C39] hover:bg-slate-50 transition-colors"
+              className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-slate-200 text-[#0B1C39] hover:bg-slate-50 transition-colors shrink-0"
               aria-label={mobileOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileOpen}
             >
@@ -285,6 +305,14 @@ export default function Navbar() {
                 </a>
               ))}
             </div>
+            <a
+              href={STUDENT_PORTAL_URL}
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center justify-center gap-2 w-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-sm font-bold py-2.5 rounded-full transition-colors"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Login</span>
+            </a>
             <Link
               href="/admission-profiling"
               onClick={() => setMobileOpen(false)}
