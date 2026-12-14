@@ -587,14 +587,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  // Restore session from shared cross-subdomain cookie (`dualedge_access_token`)
+  // Restore session from backend HttpOnly cookie / session via /api/v1/auth/me
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const hasCookie = document.cookie
-      .split("; ")
-      .some((row) => row.startsWith("dualedge_access_token="));
-    if (!hasCookie) return;
-
     let cancelled = false;
     (async () => {
       try {
@@ -604,7 +598,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         applyAuthenticatedUser(mappedUser);
         await syncUserWorkspace(mappedUser);
       } catch {
-        // Token invalid or expired; leave as signed out
+        // Unauthenticated or expired session; leave as signed out
       }
     })();
 
