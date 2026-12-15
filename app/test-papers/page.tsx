@@ -22,6 +22,7 @@ import {
   StaggerItem,
 } from "@/components/motion/StaggerContainer";
 import { usePlatform } from "@/lib/context/PlatformContext";
+import { buildStudentPortalUrl } from "@/lib/config/portal-links";
 
 const MAIN_FILTERS = ["All", "Engineering", "Medical", "Other"] as const;
 
@@ -432,13 +433,13 @@ export default function TestPapersPage() {
                       )}
                     </div>
                     {isItemPurchased("test_series", bundle.id, bundle.title) ? (
-                      <Link
-                        href="/student/my-tests"
+                      <a
+                        href={buildStudentPortalUrl("/student/my-tests")}
                         className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-xs transition-colors"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         <span>Purchased • Attempt Tests</span>
-                      </Link>
+                      </a>
                     ) : isAdminSession ? (
                       <span className="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-4 py-2.5 rounded-xl">
                         <Lock className="w-3.5 h-3.5" />

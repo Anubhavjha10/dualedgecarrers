@@ -35,6 +35,7 @@ import type {
 import { sanitizeQuestionsForExam } from "@/lib/services/backend-adapters";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import MathText from "@/components/ui/MathText";
+import { buildStudentPortalUrl } from "@/lib/config/portal-links";
 import {
   MAX_CHEATING_ATTEMPTS,
   VIOLATION_GRACE_SECONDS,
@@ -912,12 +913,12 @@ export default function OnlineTestEngine({
                   </p>
                 )}
               </div>
-              <Link
-                href="/student/results"
+              <a
+                href={buildStudentPortalUrl("/student/results")}
                 className="text-xs sm:text-sm font-bold text-[#0D5EF4] hover:underline"
               >
                 View All Attempts in Student Results →
-              </Link>
+              </a>
             </div>
 
             <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">

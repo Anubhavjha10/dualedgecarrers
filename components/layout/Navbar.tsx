@@ -7,8 +7,10 @@ import { usePathname } from "next/navigation";
 import { ChevronDown, LayoutDashboard, LogIn, Menu, Phone, X, ArrowRight } from "lucide-react";
 import { BRAND, NAV_ITEMS } from "@/lib/site-data";
 import { usePlatform } from "@/lib/context/PlatformContext";
-
-const STUDENT_PORTAL_URL = "https://students.dualedgecareers.com";
+import {
+  STUDENT_PORTAL_LOGIN_URL,
+  buildStudentPortalUrl,
+} from "@/lib/config/portal-links";
 
 const SERVICE_DROPDOWN_LINKS = [
   {
@@ -33,7 +35,7 @@ const SERVICE_DROPDOWN_LINKS = [
   },
   {
     label: "Student Portal Login",
-    href: STUDENT_PORTAL_URL,
+    href: STUDENT_PORTAL_LOGIN_URL,
     description: "Track admissions, courses & test results",
   },
 ];
@@ -202,8 +204,8 @@ export default function Navbar() {
             <a
               href={
                 currentUser.role === "admin"
-                  ? "/admin"
-                  : `${STUDENT_PORTAL_URL}/student/dashboard`
+                  ? "/admin/dashboard"
+                  : buildStudentPortalUrl("/student/dashboard")
               }
               className="hidden md:inline-flex items-center gap-1.5 mr-2.5 lg:mr-3 px-4 py-2 rounded-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
             >
@@ -212,7 +214,7 @@ export default function Navbar() {
             </a>
           ) : (
             <a
-              href={STUDENT_PORTAL_URL}
+              href={STUDENT_PORTAL_LOGIN_URL}
               className="hidden md:inline-flex items-center gap-1.5 mr-2.5 lg:mr-3 px-4 py-2 rounded-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
             >
               <LogIn className="w-3.5 h-3.5" />
@@ -322,7 +324,7 @@ export default function Navbar() {
               ))}
             </div>
             <a
-              href={STUDENT_PORTAL_URL}
+              href={STUDENT_PORTAL_LOGIN_URL}
               onClick={() => setMobileOpen(false)}
               className="flex items-center justify-center gap-2 w-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-sm font-bold py-2.5 rounded-full transition-colors"
             >

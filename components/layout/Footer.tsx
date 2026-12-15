@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowUp, Globe, Phone, MessageCircle, Compass } from "lucide-react";
 import { BRAND, CORE_SERVICES_LIST, NAV_ITEMS } from "@/lib/site-data";
+import { STUDENT_PORTAL_LOGIN_URL } from "@/lib/config/portal-links";
 
 export default function Footer() {
   const scrollToTop = () => {
@@ -137,7 +138,7 @@ export default function Footer() {
               </li>
               <li>
                 <a
-                  href="https://students.dualedgecareers.com"
+                  href={STUDENT_PORTAL_LOGIN_URL}
                   className="hover:text-white hover:translate-x-0.5 inline-block transition-all"
                 >
                   Student Login

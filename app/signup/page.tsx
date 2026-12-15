@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { buildStudentPortalSignupUrl } from "@/lib/config/portal-links";
 
 export default async function SignupRedirectPage({
   searchParams,
@@ -6,14 +7,10 @@ export default async function SignupRedirectPage({
   searchParams: Promise<{ redirect?: string; testId?: string }>;
 }) {
   const params = await searchParams;
-  const target = new URL("https://students.dualedgecareers.com/signup");
-
-  if (params.redirect) {
-    target.searchParams.set("redirect", params.redirect);
-  }
-  if (params.testId) {
-    target.searchParams.set("testId", params.testId);
-  }
-
-  redirect(target.toString());
+  redirect(
+    buildStudentPortalSignupUrl({
+      redirect: params.redirect,
+      testId: params.testId,
+    })
+  );
 }

@@ -16,7 +16,11 @@ import {
   UserPlus,
 } from "lucide-react";
 import { usePlatform } from "@/lib/context/PlatformContext";
-import { buildStudentPortalTestLoginUrl } from "@/lib/config/portal-links";
+import {
+  buildStudentPortalLoginUrl,
+  buildStudentPortalTestLoginUrl,
+  buildStudentPortalUrl,
+} from "@/lib/config/portal-links";
 import CourseCard from "@/components/courses/CourseCard";
 import TestPaperCard from "@/components/tests/TestPaperCard";
 import SectionHeading from "@/components/sections/SectionHeading";
@@ -406,13 +410,17 @@ export default function HomepagePlatformSections() {
               </p>
             </div>
 
-            <Link
-              href="/student/dashboard"
+            <a
+              href={
+                currentUser?.role === "student"
+                  ? buildStudentPortalUrl("/student/dashboard")
+                  : buildStudentPortalLoginUrl({ redirect: "/student/dashboard" })
+              }
               className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-8 py-4 rounded-full shadow-md shadow-[#0D5EF4]/20 shrink-0"
             >
               <span>Access Student Dashboard</span>
               <ArrowRight className="w-4 h-4" />
-            </Link>
+            </a>
             </div>
           </ScrollReveal>
         </div>

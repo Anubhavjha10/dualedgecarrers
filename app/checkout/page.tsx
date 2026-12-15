@@ -2,7 +2,11 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import {
+  buildStudentPortalLoginUrl,
+  buildStudentPortalSignupUrl,
+  buildStudentPortalUrl,
+} from "@/lib/config/portal-links";
 import {
   AlertCircle,
   ArrowRight,
@@ -98,7 +102,6 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
 }
 
 export default function CheckoutPage() {
-  const router = useRouter();
   const {
     cart,
     removeFromCart,
@@ -375,13 +378,13 @@ export default function CheckoutPage() {
               )}
 
               <div className="mt-7 flex flex-wrap justify-center gap-3.5">
-                <Link
-                  href="/student/orders"
+                <a
+                  href={buildStudentPortalUrl("/student/orders")}
                   className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full transition-colors"
                 >
                   <span>View Order History</span>
                   <ArrowRight className="w-4 h-4" />
-                </Link>
+                </a>
                 <Link
                   href="/test-papers"
                   className="inline-flex items-center gap-2 bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-sm font-bold px-6 py-3 rounded-full transition-colors"
@@ -548,20 +551,20 @@ export default function CheckoutPage() {
                       Log in or register first so your test papers, courses, and payment receipts stay permanently linked to your student account.
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                      <Link
-                        href="/login?redirect=%2Fcheckout"
+                      <a
+                        href={buildStudentPortalLoginUrl({ redirect: "/checkout" })}
                         className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
                       >
                         <LogIn className="w-3.5 h-3.5" />
                         <span>Sign In to Pay</span>
-                      </Link>
-                      <Link
-                        href="/signup?redirect=%2Fcheckout"
+                      </a>
+                      <a
+                        href={buildStudentPortalSignupUrl({ redirect: "/checkout" })}
                         className="inline-flex items-center justify-center gap-1.5 bg-white border border-slate-200 hover:border-[#0D5EF4] text-[#0B1C39] text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
                       >
                         <UserPlus className="w-3.5 h-3.5 text-[#0D5EF4]" />
                         <span>Create Account</span>
-                      </Link>
+                      </a>
                     </div>
                   </div>
                 ) : currentUser.role !== "student" ? (
@@ -578,7 +581,9 @@ export default function CheckoutPage() {
                         type="button"
                         onClick={() => {
                           logout();
-                          router.push("/login?redirect=%2Fcheckout");
+                          window.location.href = buildStudentPortalLoginUrl({
+                            redirect: "/checkout",
+                          });
                         }}
                         className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
                       >
@@ -626,7 +631,9 @@ export default function CheckoutPage() {
                         type="button"
                         onClick={() => {
                           logout();
-                          router.push("/login?redirect=%2Fcheckout");
+                          window.location.href = buildStudentPortalLoginUrl({
+                            redirect: "/checkout",
+                          });
                         }}
                         className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
                       >

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { Course } from "@/lib/types/platform";
 import { usePlatform } from "@/lib/context/PlatformContext";
+import { buildStudentPortalUrl } from "@/lib/config/portal-links";
 
 export default function CourseCard({ course }: { course: Course }) {
   const router = useRouter();
@@ -137,13 +138,13 @@ export default function CourseCard({ course }: { course: Course }) {
           </Link>
 
           {purchased ? (
-            <Link
-              href="/student/courses"
+            <a
+              href={buildStudentPortalUrl("/student/courses")}
               className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 px-3 rounded-full transition-colors"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Enrolled</span>
-            </Link>
+            </a>
           ) : isAdminSession ? (
             <span className="inline-flex items-center justify-center gap-1 bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold py-2.5 px-2.5 rounded-full">
               <Lock className="w-3 h-3" />

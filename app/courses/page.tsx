@@ -14,6 +14,7 @@ import {
 } from "@/components/motion/StaggerContainer";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { CourseMainCategory } from "@/lib/types/platform";
+import { buildStudentPortalUrl } from "@/lib/config/portal-links";
 
 const TABS: Array<"All" | CourseMainCategory> = [
   "All",
@@ -282,13 +283,13 @@ export default function CoursesPage() {
                       </span>
                     </div>
                     {isItemPurchased("package", pkg.id, pkg.title) ? (
-                      <Link
-                        href="/student/courses"
+                      <a
+                        href={buildStudentPortalUrl("/student/courses")}
                         className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         <span>Already Purchased</span>
-                      </Link>
+                      </a>
                     ) : isAdminSession ? (
                       <span className="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-4 py-2.5 rounded-full">
                         <Lock className="w-3.5 h-3.5" />
