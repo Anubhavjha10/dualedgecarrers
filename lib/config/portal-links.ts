@@ -29,7 +29,11 @@ const EXACT_STUDENT_PORTAL_ROUTES = new Set([
   "/student/settings",
 ]);
 
-const PREFIX_STUDENT_PORTAL_ROUTES = ["/courses/", "/test-papers/"];
+const PREFIX_STUDENT_PORTAL_ROUTES = [
+  "/courses/",
+  "/test-papers/",
+  "/student/test-papers/",
+];
 
 function isSafeRelativePath(path?: string): path is string {
   return Boolean(path && path.startsWith("/") && !path.startsWith("//"));
@@ -103,6 +107,39 @@ export function buildStudentPortalUrl(path: string): string {
   return buildStudentPortalLoginUrl(
     isSafeRelativePath(path) ? { redirect: path } : undefined
   );
+}
+
+/**
+ * Builds the external Student Portal redirect URL for legacy `/student` and
+ * `/student/*` paths on the main site while preserving query parameters.
+ */
+export function buildStudentRouteRedirectUrl(
+  slug?: string[],
+  searchParams?: Record<string, string | string[] | undefined>
+): string {
+  const cleanSegments = (slug ?? [])
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .map((segment) => encodeURIComponent(segment));
+  const basePath =
+    cleanSegments.length > 0
+      ? `/student/${cleanSegments.join("/")}`
+      : "/student/dashboard";
+
+  const query = new URLSearchParams();
+  if (searchParams) {
+    for (const [key, value] of Object.entries(searchParams)) {
+      if (Array.isArray(value)) {
+        for (const entry of value) {
+          query.append(key, entry);
+        }
+      } else if (typeof value === "string") {
+        query.set(key, value);
+      }
+    }
+  }
+  const qs = query.toString();
+  return buildStudentPortalUrl(qs ? `${basePath}?${qs}` : basePath);
 }
 
 /**
