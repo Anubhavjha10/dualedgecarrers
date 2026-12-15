@@ -40,7 +40,9 @@ function SignupPageInner() {
   const targetTestRedirect =
     rawSafeRedirect ||
     (matchedTestById
-      ? `/test-papers/${encodeURIComponent(matchedTestById.slug)}?enroll=1`
+      ? matchedTestById.isFree && Number(matchedTestById.price ?? 0) === 0
+        ? `/test-papers/${encodeURIComponent(matchedTestById.slug)}?enroll=1`
+        : `/test-papers/${encodeURIComponent(matchedTestById.slug)}`
       : "");
   const safeRedirect = targetTestRedirect || "/student/dashboard";
   const authQuery = new URLSearchParams();

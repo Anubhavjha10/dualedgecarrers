@@ -1675,7 +1675,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const isTestUnlocked = (testPaper: TestPaper): boolean => {
     if (!currentUser) return false;
     if (currentUser.role === "admin") return true;
-    if (testPaper.isFree) {
+    if (testPaper.isFree && Number(testPaper.price ?? 0) === 0) {
       return isFreeTestEnrolled(testPaper.id, testPaper.title);
     }
     return isItemPurchased("test_paper", testPaper.id, testPaper.title);

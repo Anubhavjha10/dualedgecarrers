@@ -35,7 +35,9 @@ function LoginPageInner() {
   const safeRedirect =
     rawSafeRedirect ||
     (matchedTestById
-      ? `/test-papers/${encodeURIComponent(matchedTestById.slug)}?enroll=1`
+      ? matchedTestById.isFree && Number(matchedTestById.price ?? 0) === 0
+        ? `/test-papers/${encodeURIComponent(matchedTestById.slug)}?enroll=1`
+        : `/test-papers/${encodeURIComponent(matchedTestById.slug)}`
       : "");
   const authQuery = new URLSearchParams();
   if (safeRedirect) authQuery.set("redirect", safeRedirect);

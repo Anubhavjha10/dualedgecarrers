@@ -2,7 +2,6 @@
 
 import React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Award,
@@ -16,35 +15,27 @@ import {
 } from "lucide-react";
 import type { TestPaper } from "@/lib/types/platform";
 import { usePlatform } from "@/lib/context/PlatformContext";
-import { buildStudentPortalTestLoginUrl } from "@/lib/config/portal-links";
+import {
+  buildStudentPortalTestLoginUrl,
+  buildStudentPortalTestPurchaseUrl,
+} from "@/lib/config/portal-links";
 
 export default function TestPaperCard({ test }: { test: TestPaper }) {
-  const router = useRouter();
-  const { currentUser, addToCart, isTestUnlocked } = usePlatform();
-  const isAdminSession = currentUser?.role === "admin";
-  const unlocked = isTestUnlocked(test);
+  const { currentUser, isTestUnlocked } = usePlatform();
+  const isPaid = !test.isFree || Number(test.price ?? 0) > 0;
+  const unlocked = !isPaid && isTestUnlocked(test);
 
   const subjectTags = test.subject
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const handlePurchase = () => {
-    addToCart({
-      id: test.id,
-      itemType: "test_paper",
-      title: test.title,
-      price: test.price,
-    });
-    router.push("/checkout");
-  };
-
   return (
     <div className="group bg-white rounded-2xl border border-slate-200/90 hover:border-[#0D5EF4]/45 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between overflow-hidden h-full">
       {/* Subtle Top Category Accent Bar */}
       <div
         className={`h-1 w-full ${
-          test.isFree
+          !isPaid
             ? "bg-gradient-to-r from-emerald-500 to-teal-400"
             : "bg-gradient-to-r from-[#0D5EF4] to-[#3B82F6]"
         }`}
@@ -68,12 +59,12 @@ export default function TestPaperCard({ test }: { test: TestPaper }) {
 
           <span
             className={`text-[11px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
-              test.isFree
+              !isPaid
                 ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                 : "bg-slate-900 text-white"
             }`}
           >
-            {test.isFree ? "FREE" : `₹${test.price}`}
+            {!isPaid ? "FREE" : `₹${test.price}`}
           </span>
         </div>
 
@@ -152,9 +143,9 @@ export default function TestPaperCard({ test }: { test: TestPaper }) {
         </div>
       </div>
 
-      {/* Card Footer CTA */}
+      {/* Card Footer CTA — Main Website never launches Paid Tests directly */}
       <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-slate-100 flex items-center gap-2.5 bg-[#FCFDFF]">
-        {test.isFree ? (
+        {!isPaid ? (
           !currentUser ? (
             <a
               href={buildStudentPortalTestLoginUrl(test)}
@@ -173,19 +164,14 @@ export default function TestPaperCard({ test }: { test: TestPaper }) {
               className="w-full inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold py-2.5 px-4 rounded-xl shadow-xs transition-colors"
             >
               <PlayCircle className="w-4 h-4" />
-              <span>{unlocked ? "Start Free Test" : "Enroll & Start Free Test"}</span>
-              {unlocked && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />}
+              <span>
+                {unlocked ? "Start Free Test" : "Enroll & Start Free Test"}
+              </span>
+              {unlocked && (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+              )}
             </Link>
           )
-        ) : unlocked ? (
-          <Link
-            href={`/test-papers/${test.slug}`}
-            className="w-full inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold py-2.5 px-4 rounded-xl shadow-xs transition-colors"
-          >
-            <PlayCircle className="w-4 h-4" />
-            <span>Attempt Test</span>
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-          </Link>
         ) : (
           <>
             <Link
@@ -195,29 +181,19 @@ export default function TestPaperCard({ test }: { test: TestPaper }) {
               <span>Details</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
-            {isAdminSession ? (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl shrink-0">
-                <Lock className="w-3 h-3" />
-                <span>Student Purchase Only</span>
-              </span>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={handlePurchase}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-3 rounded-xl transition-colors"
-                >
-                  <ShoppingCart className="w-3.5 h-3.5" />
-                  <span>Unlock ₹{test.price}</span>
-                </button>
-                <span
-                  title="Paid mock test — purchase to unlock"
-                  className="p-2 rounded-xl bg-slate-100 text-slate-400 shrink-0"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                </span>
-              </>
-            )}
+            <a
+              href={buildStudentPortalTestPurchaseUrl(test)}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-3 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <ShoppingCart className="w-3.5 h-3.5" />
+              <span>Buy Test</span>
+            </a>
+            <span
+              title="Paid test — purchase on Student Portal to unlock"
+              className="p-2 rounded-xl bg-slate-100 text-slate-400 shrink-0"
+            >
+              <Lock className="w-3.5 h-3.5" />
+            </span>
           </>
         )}
       </div>

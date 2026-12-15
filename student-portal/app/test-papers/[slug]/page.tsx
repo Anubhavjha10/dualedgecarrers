@@ -22,7 +22,10 @@ import {
 } from "lucide-react";
 import OnlineTestEngine from "@/components/tests/OnlineTestEngine";
 import { usePlatform } from "@/lib/context/PlatformContext";
-import { buildLocalTestLoginUrl } from "@/lib/config/test-links";
+import {
+  buildLocalPaidTestLoginUrl,
+  buildLocalTestLoginUrl,
+} from "@/lib/config/test-links";
 import {
   detectBrowserScreenShare,
   loadActiveExamAttempt,
@@ -43,11 +46,14 @@ function TestPaperDetailPageInner() {
     currentUser,
     authHydrated,
     testPapers,
+    testSeries,
+    packages,
     questions,
     isTestUnlocked,
     isFreeTestEnrolled,
     enrollInFreeTest,
     addToCart,
+    refreshStudentOrders,
   } = usePlatform();
   const [started, setStarted] = useState(false);
   const [loadingPaper, setLoadingPaper] = useState(false);
@@ -63,18 +69,30 @@ function TestPaperDetailPageInner() {
   const autoResumeAttemptRef = useRef<string | null>(null);
 
   const testPaper = testPapers.find((t) => t.slug === params.slug);
+  const isPaid = Boolean(
+    testPaper && (!testPaper.isFree || Number(testPaper.price ?? 0) > 0)
+  );
   const isAuthenticated = Boolean(currentUser);
   const freeEnrolled =
-    Boolean(testPaper?.isFree) &&
+    Boolean(testPaper && !isPaid) &&
     Boolean(testPaper && isFreeTestEnrolled(testPaper.id, testPaper.title));
+  const unlocked =
+    Boolean(currentUser) &&
+    Boolean(testPaper) &&
+    (currentUser?.role === "admin" ||
+      (testPaper ? isTestUnlocked(testPaper) : false));
 
-  // Enforce mandatory Student Portal login before accessing any free/demo test URL
+  // Enforce mandatory Student Portal login before accessing any free or paid test URL
   useEffect(() => {
-    if (!authHydrated || isAuthenticated || !testPaper || !testPaper.isFree) {
+    if (!authHydrated || isAuthenticated || !testPaper) {
       return;
     }
-    router.replace(buildLocalTestLoginUrl(testPaper));
-  }, [authHydrated, isAuthenticated, testPaper, router]);
+    router.replace(
+      isPaid
+        ? buildLocalPaidTestLoginUrl(testPaper)
+        : buildLocalTestLoginUrl(testPaper)
+    );
+  }, [authHydrated, isAuthenticated, testPaper, isPaid, router]);
 
   // Automatic deduplicated enrollment after authenticated return with ?enroll=1
   useEffect(() => {
@@ -83,7 +101,7 @@ function TestPaperDetailPageInner() {
       !currentUser ||
       currentUser.role !== "student" ||
       !testPaper ||
-      !testPaper.isFree ||
+      isPaid ||
       !enrollIntent ||
       freeEnrolled
     ) {
@@ -116,13 +134,58 @@ function TestPaperDetailPageInner() {
     authHydrated,
     currentUser,
     testPaper,
+    isPaid,
     enrollIntent,
     freeEnrolled,
     enrollInFreeTest,
   ]);
 
+  // Auto-resume an unsubmitted active attempt across page refresh so violation counters & timer never reset
+  useEffect(() => {
+    if (
+      !authHydrated ||
+      !currentUser ||
+      !testPaper ||
+      !unlocked ||
+      started ||
+      loadingPaper
+    ) {
+      return;
+    }
+    const resumeKey = `${currentUser.id}::${testPaper.id}`;
+    if (autoResumeAttemptRef.current === resumeKey) return;
+    const existingAttempt = loadActiveExamAttempt(currentUser.id, testPaper.id);
+    if (!existingAttempt) return;
+
+    autoResumeAttemptRef.current = resumeKey;
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRegex.test(testPaper.id)) {
+      setLoadingPaper(true);
+      void getTestPaperDetailApi(testPaper.slug)
+        .then((detail) => {
+          setServerQuestions(
+            detail.questions.map(mapBackendPublicQuestionToFrontend)
+          );
+          setStarted(true);
+        })
+        .catch((err) => {
+          setStartError(
+            err instanceof Error
+              ? err.message
+              : "Unable to restore active exam session."
+          );
+        })
+        .finally(() => {
+          setLoadingPaper(false);
+        });
+    } else {
+      setStarted(true);
+    }
+  }, [authHydrated, currentUser, testPaper, unlocked, started, loadingPaper]);
+
   const handleManualFreeEnroll = useCallback(async () => {
-    if (!testPaper || !testPaper.isFree || enrolling) return;
+    if (!testPaper || isPaid || enrolling) return;
     if (!currentUser) {
       router.push(buildLocalTestLoginUrl(testPaper));
       return;
@@ -205,7 +268,7 @@ function TestPaperDetailPageInner() {
     );
   }
 
-  if (testPaper.isFree && !currentUser) {
+  if (!currentUser) {
     return (
       <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center p-6">
         <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-10 text-center max-w-md w-full shadow-sm space-y-4">
@@ -216,11 +279,25 @@ function TestPaperDetailPageInner() {
             Student Login Required
           </h2>
           <p className="text-xs sm:text-sm text-[#5C6B7F]">
-            Please sign in on the DualEdge Student Portal to enroll in{" "}
-            <strong>{testPaper.title}</strong> and unlock access.
+            {isPaid ? (
+              <>
+                Please sign in or create a student account on the DualEdge
+                Student Portal to purchase{" "}
+                <strong>{testPaper.title}</strong> and unlock access.
+              </>
+            ) : (
+              <>
+                Please sign in on the DualEdge Student Portal to enroll in{" "}
+                <strong>{testPaper.title}</strong> and unlock access.
+              </>
+            )}
           </p>
           <Link
-            href={buildLocalTestLoginUrl(testPaper)}
+            href={
+              isPaid
+                ? buildLocalPaidTestLoginUrl(testPaper)
+                : buildLocalTestLoginUrl(testPaper)
+            }
             className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
           >
             <LogIn className="w-4 h-4" />
@@ -231,56 +308,9 @@ function TestPaperDetailPageInner() {
     );
   }
 
-  const unlocked =
-    Boolean(currentUser) &&
-    (currentUser?.role === "admin" || isTestUnlocked(testPaper));
   const paperQuestions = testPaper.questionIds
     .map((qid) => questions.find((q) => q.id === qid))
     .filter((q): q is TestQuestion => Boolean(q));
-
-  // Auto-resume an unsubmitted active attempt across page refresh so violation counters & timer never reset
-  useEffect(() => {
-    if (
-      !authHydrated ||
-      !currentUser ||
-      !testPaper ||
-      !unlocked ||
-      started ||
-      loadingPaper
-    ) {
-      return;
-    }
-    const resumeKey = `${currentUser.id}::${testPaper.id}`;
-    if (autoResumeAttemptRef.current === resumeKey) return;
-    const existingAttempt = loadActiveExamAttempt(currentUser.id, testPaper.id);
-    if (!existingAttempt) return;
-
-    autoResumeAttemptRef.current = resumeKey;
-    const uuidRegex =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (uuidRegex.test(testPaper.id)) {
-      setLoadingPaper(true);
-      void getTestPaperDetailApi(testPaper.slug)
-        .then((detail) => {
-          setServerQuestions(
-            detail.questions.map(mapBackendPublicQuestionToFrontend)
-          );
-          setStarted(true);
-        })
-        .catch((err) => {
-          setStartError(
-            err instanceof Error
-              ? err.message
-              : "Unable to restore active exam session."
-          );
-        })
-        .finally(() => {
-          setLoadingPaper(false);
-        });
-    } else {
-      setStarted(true);
-    }
-  }, [authHydrated, currentUser, testPaper, unlocked, started, loadingPaper]);
 
   const requestFullscreenImmediate = async (): Promise<boolean> => {
     if (typeof document === "undefined") return false;
@@ -306,14 +336,16 @@ function TestPaperDetailPageInner() {
   const handleStartTest = async () => {
     if (!testPaper || loadingPaper) return;
     if (!currentUser) {
-      if (testPaper.isFree) {
-        router.push(buildLocalTestLoginUrl(testPaper));
-      }
+      router.push(
+        isPaid
+          ? buildLocalPaidTestLoginUrl(testPaper)
+          : buildLocalTestLoginUrl(testPaper)
+      );
       return;
     }
     if (currentUser.role !== "admin" && !isTestUnlocked(testPaper)) {
       setStartError(
-        testPaper.isFree
+        !isPaid
           ? "Please complete enrollment before starting this free test."
           : "Please purchase and verify payment before starting this test."
       );
@@ -329,9 +361,65 @@ function TestPaperDetailPageInner() {
     }
 
     setStartError("");
-    const fullscreenPromise = requestFullscreenImmediate();
     const uuidRegex =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (isPaid && currentUser.role !== "admin" && uuidRegex.test(currentUser.id)) {
+      setLoadingPaper(true);
+      try {
+        const { orders: freshOrders } = await refreshStudentOrders();
+        const normalizedTitle = testPaper.title.trim().toLowerCase();
+        const hasVerifiedBackendOrder = freshOrders.some(
+          (ord) =>
+            ord.studentId === currentUser.id &&
+            ord.status === "Payment Successful" &&
+            ord.payment.verifiedByBackend &&
+            ord.items.some((it) => {
+              if (
+                it.id === testPaper.id ||
+                (Boolean(normalizedTitle) &&
+                  !it.title.startsWith("Order #") &&
+                  it.title.trim().toLowerCase() === normalizedTitle &&
+                  it.itemType === "test_paper")
+              ) {
+                return true;
+              }
+              if (it.itemType === "test_series") {
+                return Boolean(
+                  testSeries
+                    .find((b) => b.id === it.id)
+                    ?.testPaperIds.includes(testPaper.id)
+                );
+              }
+              if (it.itemType === "package") {
+                return Boolean(
+                  packages
+                    .find((p) => p.id === it.id)
+                    ?.includedTestIds.includes(testPaper.id)
+                );
+              }
+              return false;
+            })
+        );
+        if (!hasVerifiedBackendOrder) {
+          setLoadingPaper(false);
+          setStartError(
+            "Payment verification required. Please complete purchase before starting this paid test."
+          );
+          return;
+        }
+      } catch (err) {
+        setLoadingPaper(false);
+        setStartError(
+          err instanceof Error
+            ? err.message
+            : "Unable to verify payment status with the server."
+        );
+        return;
+      }
+    }
+
+    const fullscreenPromise = requestFullscreenImmediate();
 
     if (uuidRegex.test(testPaper.id)) {
       setLoadingPaper(true);
@@ -361,13 +449,19 @@ function TestPaperDetailPageInner() {
   };
 
   const handleBuy = () => {
+    if (!currentUser) {
+      router.push(buildLocalPaidTestLoginUrl(testPaper));
+      return;
+    }
     addToCart({
       id: testPaper.id,
       itemType: "test_paper",
       title: testPaper.title,
       price: testPaper.price,
     });
-    router.push("/checkout");
+    router.push(
+      `/checkout?returnTo=${encodeURIComponent(`/test-papers/${testPaper.slug}`)}`
+    );
   };
 
   if (started && unlocked) {
@@ -563,31 +657,40 @@ function TestPaperDetailPageInner() {
           )}
 
           {/* Start / Enrollment / Purchase Footer */}
-          {testPaper.isFree && !currentUser ? (
+          {!currentUser ? (
             <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <Lock className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-sm font-bold text-[#0B1C39]">
-                    Student Login Required to Access Free Test
+                    {isPaid
+                      ? "Student Login Required to Purchase Test"
+                      : "Student Login Required to Access Free Test"}
                   </h4>
                   <p className="text-xs text-[#5C6B7F] mt-0.5">
-                    Sign in or create a free student account on the DualEdge
-                    Student Portal to enroll and start this test.
+                    {isPaid
+                      ? "Sign in or create a student account on the DualEdge Student Portal to buy and unlock this test."
+                      : "Sign in or create a free student account on the DualEdge Student Portal to enroll and start this test."}
                   </p>
                 </div>
               </div>
               <Link
-                href={buildLocalTestLoginUrl(testPaper)}
+                href={
+                  isPaid
+                    ? buildLocalPaidTestLoginUrl(testPaper)
+                    : buildLocalTestLoginUrl(testPaper)
+                }
                 className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full shrink-0 transition-colors"
               >
                 <LogIn className="w-4 h-4" />
-                <span>Login to Enroll &amp; Start</span>
+                <span>
+                  {isPaid ? "Login to Buy Test" : "Login to Enroll & Start"}
+                </span>
               </Link>
             </div>
           ) : unlocked ? (
             <div className="space-y-4">
-              {testPaper.isFree && enrollSuccessMsg && (
+              {!isPaid && enrollSuccessMsg && (
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm font-bold text-emerald-800">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>{enrollSuccessMsg}</span>
@@ -617,7 +720,7 @@ function TestPaperDetailPageInner() {
                   {loadingPaper ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Loading Questions...</span>
+                      <span>Verifying Access &amp; Loading...</span>
                     </>
                   ) : (
                     <>
@@ -629,7 +732,7 @@ function TestPaperDetailPageInner() {
                 </button>
               </div>
             </div>
-          ) : testPaper.isFree ? (
+          ) : !isPaid ? (
             <div className="space-y-3">
               {enrollError && (
                 <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm font-semibold text-rose-700">
@@ -693,7 +796,7 @@ function TestPaperDetailPageInner() {
                 className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full shrink-0 transition-colors"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>Proceed to Checkout (₹{testPaper.price})</span>
+                <span>Buy Now (₹{testPaper.price})</span>
               </button>
             </div>
           )}

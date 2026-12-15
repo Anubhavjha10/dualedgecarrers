@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
@@ -22,7 +22,10 @@ import {
 } from "lucide-react";
 import OnlineTestEngine from "@/components/tests/OnlineTestEngine";
 import { usePlatform } from "@/lib/context/PlatformContext";
-import { buildStudentPortalTestLoginUrl } from "@/lib/config/portal-links";
+import {
+  buildStudentPortalTestLoginUrl,
+  buildStudentPortalTestPurchaseUrl,
+} from "@/lib/config/portal-links";
 import {
   detectBrowserScreenShare,
   loadActiveExamAttempt,
@@ -35,7 +38,6 @@ import type { PublicTestQuestion, TestQuestion } from "@/lib/types/platform";
 
 function TestPaperDetailPageInner() {
   const params = useParams<{ slug: string }>();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const enrollIntent = searchParams.get("enroll") === "1";
 
@@ -47,7 +49,6 @@ function TestPaperDetailPageInner() {
     isTestUnlocked,
     isFreeTestEnrolled,
     enrollInFreeTest,
-    addToCart,
   } = usePlatform();
   const [started, setStarted] = useState(false);
   const [loadingPaper, setLoadingPaper] = useState(false);
@@ -63,18 +64,32 @@ function TestPaperDetailPageInner() {
   const autoResumeAttemptRef = useRef<string | null>(null);
 
   const testPaper = testPapers.find((t) => t.slug === params.slug);
+  const isPaidTest = Boolean(
+    testPaper && (!testPaper.isFree || Number(testPaper.price ?? 0) > 0)
+  );
   const isAuthenticated = Boolean(currentUser);
   const freeEnrolled =
-    Boolean(testPaper?.isFree) &&
+    Boolean(testPaper && !isPaidTest) &&
     Boolean(testPaper && isFreeTestEnrolled(testPaper.id, testPaper.title));
+  const unlocked =
+    Boolean(currentUser) &&
+    Boolean(testPaper) &&
+    !isPaidTest &&
+    (currentUser?.role === "admin" ||
+      (testPaper ? isTestUnlocked(testPaper) : false));
 
   // Enforce mandatory Student Portal login before accessing any free/demo test URL
   useEffect(() => {
-    if (!authHydrated || isAuthenticated || !testPaper || !testPaper.isFree) {
+    if (
+      !authHydrated ||
+      isAuthenticated ||
+      !testPaper ||
+      isPaidTest
+    ) {
       return;
     }
     window.location.replace(buildStudentPortalTestLoginUrl(testPaper));
-  }, [authHydrated, isAuthenticated, testPaper]);
+  }, [authHydrated, isAuthenticated, testPaper, isPaidTest]);
 
   // Automatic deduplicated enrollment after authenticated return with ?enroll=1
   useEffect(() => {
@@ -83,7 +98,7 @@ function TestPaperDetailPageInner() {
       !currentUser ||
       currentUser.role !== "student" ||
       !testPaper ||
-      !testPaper.isFree ||
+      isPaidTest ||
       !enrollIntent ||
       freeEnrolled
     ) {
@@ -116,13 +131,67 @@ function TestPaperDetailPageInner() {
     authHydrated,
     currentUser,
     testPaper,
+    isPaidTest,
     enrollIntent,
     freeEnrolled,
     enrollInFreeTest,
   ]);
 
+  // Auto-resume an unsubmitted active free-test attempt across refresh (never for paid tests on Main Website)
+  useEffect(() => {
+    if (
+      !authHydrated ||
+      !currentUser ||
+      !testPaper ||
+      isPaidTest ||
+      !unlocked ||
+      started ||
+      loadingPaper
+    ) {
+      return;
+    }
+    const resumeKey = `${currentUser.id}::${testPaper.id}`;
+    if (autoResumeAttemptRef.current === resumeKey) return;
+    const existingAttempt = loadActiveExamAttempt(currentUser.id, testPaper.id);
+    if (!existingAttempt) return;
+
+    autoResumeAttemptRef.current = resumeKey;
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRegex.test(testPaper.id)) {
+      setLoadingPaper(true);
+      void getTestPaperDetailApi(testPaper.slug)
+        .then((detail) => {
+          setServerQuestions(
+            detail.questions.map(mapBackendPublicQuestionToFrontend)
+          );
+          setStarted(true);
+        })
+        .catch((err) => {
+          setStartError(
+            err instanceof Error
+              ? err.message
+              : "Unable to restore active exam session."
+          );
+        })
+        .finally(() => {
+          setLoadingPaper(false);
+        });
+    } else {
+      setStarted(true);
+    }
+  }, [
+    authHydrated,
+    currentUser,
+    testPaper,
+    isPaidTest,
+    unlocked,
+    started,
+    loadingPaper,
+  ]);
+
   const handleManualFreeEnroll = useCallback(async () => {
-    if (!testPaper || !testPaper.isFree || enrolling) return;
+    if (!testPaper || isPaidTest || enrolling) return;
     if (!currentUser) {
       window.location.href = buildStudentPortalTestLoginUrl(testPaper);
       return;
@@ -143,7 +212,7 @@ function TestPaperDetailPageInner() {
     } finally {
       setEnrolling(false);
     }
-  }, [testPaper, enrolling, currentUser, enrollInFreeTest]);
+  }, [testPaper, isPaidTest, enrolling, currentUser, enrollInFreeTest]);
 
   if (!authHydrated) {
     return (
@@ -205,7 +274,7 @@ function TestPaperDetailPageInner() {
     );
   }
 
-  if (testPaper.isFree && !currentUser) {
+  if (!isPaidTest && !currentUser) {
     return (
       <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center p-6">
         <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-10 text-center max-w-md w-full shadow-sm space-y-4">
@@ -231,56 +300,9 @@ function TestPaperDetailPageInner() {
     );
   }
 
-  const unlocked =
-    Boolean(currentUser) &&
-    (currentUser?.role === "admin" || isTestUnlocked(testPaper));
   const paperQuestions = testPaper.questionIds
     .map((qid) => questions.find((q) => q.id === qid))
     .filter((q): q is TestQuestion => Boolean(q));
-
-  // Auto-resume an unsubmitted active attempt across page refresh so violation counters & timer never reset
-  useEffect(() => {
-    if (
-      !authHydrated ||
-      !currentUser ||
-      !testPaper ||
-      !unlocked ||
-      started ||
-      loadingPaper
-    ) {
-      return;
-    }
-    const resumeKey = `${currentUser.id}::${testPaper.id}`;
-    if (autoResumeAttemptRef.current === resumeKey) return;
-    const existingAttempt = loadActiveExamAttempt(currentUser.id, testPaper.id);
-    if (!existingAttempt) return;
-
-    autoResumeAttemptRef.current = resumeKey;
-    const uuidRegex =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (uuidRegex.test(testPaper.id)) {
-      setLoadingPaper(true);
-      void getTestPaperDetailApi(testPaper.slug)
-        .then((detail) => {
-          setServerQuestions(
-            detail.questions.map(mapBackendPublicQuestionToFrontend)
-          );
-          setStarted(true);
-        })
-        .catch((err) => {
-          setStartError(
-            err instanceof Error
-              ? err.message
-              : "Unable to restore active exam session."
-          );
-        })
-        .finally(() => {
-          setLoadingPaper(false);
-        });
-    } else {
-      setStarted(true);
-    }
-  }, [authHydrated, currentUser, testPaper, unlocked, started, loadingPaper]);
 
   const requestFullscreenImmediate = async (): Promise<boolean> => {
     if (typeof document === "undefined") return false;
@@ -305,10 +327,12 @@ function TestPaperDetailPageInner() {
 
   const handleStartTest = async () => {
     if (!testPaper || loadingPaper) return;
+    if (isPaidTest) {
+      window.location.href = buildStudentPortalTestPurchaseUrl(testPaper);
+      return;
+    }
     if (!currentUser) {
-      if (testPaper.isFree) {
-        window.location.href = buildStudentPortalTestLoginUrl(testPaper);
-      }
+      window.location.href = buildStudentPortalTestLoginUrl(testPaper);
       return;
     }
     if (currentUser.role !== "admin" && !isTestUnlocked(testPaper)) {
@@ -361,17 +385,7 @@ function TestPaperDetailPageInner() {
     setStarted(true);
   };
 
-  const handleBuy = () => {
-    addToCart({
-      id: testPaper.id,
-      itemType: "test_paper",
-      title: testPaper.title,
-      price: testPaper.price,
-    });
-    router.push("/checkout");
-  };
-
-  if (started && unlocked) {
+  if (started && unlocked && !isPaidTest) {
     return (
       <OnlineTestEngine
         testPaper={testPaper}
@@ -564,7 +578,29 @@ function TestPaperDetailPageInner() {
           )}
 
           {/* Start / Enrollment / Purchase Footer */}
-          {testPaper.isFree && !currentUser ? (
+          {isPaidTest ? (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Lock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-sm font-bold text-amber-950">
+                    Paid Test Paper — Purchase on Student Portal
+                  </h4>
+                  <p className="text-xs text-amber-900 mt-0.5">
+                    Complete secure Razorpay checkout on the DualEdge Student
+                    Portal to unlock and attempt this test.
+                  </p>
+                </div>
+              </div>
+              <a
+                href={buildStudentPortalTestPurchaseUrl(testPaper)}
+                className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full shrink-0 transition-colors"
+              >
+                <ShoppingCart className="w-4 h-4" />
+                <span>Buy Test (₹{testPaper.price})</span>
+              </a>
+            </div>
+          ) : !currentUser ? (
             <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <Lock className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
@@ -588,7 +624,7 @@ function TestPaperDetailPageInner() {
             </div>
           ) : unlocked ? (
             <div className="space-y-4">
-              {testPaper.isFree && enrollSuccessMsg && (
+              {enrollSuccessMsg && (
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm font-bold text-emerald-800">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>{enrollSuccessMsg}</span>
@@ -630,7 +666,7 @@ function TestPaperDetailPageInner() {
                 </button>
               </div>
             </div>
-          ) : testPaper.isFree ? (
+          ) : (
             <div className="space-y-3">
               {enrollError && (
                 <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm font-semibold text-rose-700">
@@ -673,29 +709,6 @@ function TestPaperDetailPageInner() {
                   )}
                 </button>
               </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <Lock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="text-sm font-bold text-amber-950">
-                    Paid Test Paper — Purchase Required
-                  </h4>
-                  <p className="text-xs text-amber-900 mt-0.5">
-                    Unlock full access to this mock test and detailed solutions
-                    at checkout.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleBuy}
-                className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full shrink-0 transition-colors"
-              >
-                <ShoppingCart className="w-4 h-4" />
-                <span>Proceed to Checkout (₹{testPaper.price})</span>
-              </button>
             </div>
           )}
         </div>

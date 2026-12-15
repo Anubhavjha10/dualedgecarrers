@@ -2,7 +2,6 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Award,
   BookOpen,
@@ -27,14 +26,12 @@ import { buildStudentPortalUrl } from "@/lib/config/portal-links";
 const MAIN_FILTERS = ["All", "Engineering", "Medical", "Other"] as const;
 
 export default function TestPapersPage() {
-  const router = useRouter();
   const {
     currentUser,
     testPapers,
     testCategories,
     courseSubCategories,
     testSeries,
-    addToCart,
     isItemPurchased,
   } = usePlatform();
   const isAdminSession = currentUser?.role === "admin";
@@ -446,22 +443,13 @@ export default function TestPapersPage() {
                         <span>Student Only</span>
                       </span>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addToCart({
-                            id: bundle.id,
-                            itemType: "test_series",
-                            title: bundle.title,
-                            price: bundle.discountedPrice,
-                          });
-                          router.push("/checkout");
-                        }}
+                      <a
+                        href={buildStudentPortalUrl("/test-papers")}
                         className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-xs transition-colors"
                       >
                         <ShoppingBag className="w-4 h-4" />
-                        <span>Unlock Bundle</span>
-                      </button>
+                        <span>Buy Bundle</span>
+                      </a>
                     )}
                   </div>
                 </StaggerItem>

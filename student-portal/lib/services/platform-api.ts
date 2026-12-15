@@ -1223,6 +1223,8 @@ export function mapBackendPublicQuestionToFrontend(
 export function mapBackendTestPaperToFrontend(
   p: BackendTestPaperResponse
 ): TestPaper {
+  const numericPrice = Math.max(0, Number(p.price ?? 0));
+  const resolvedIsFree = numericPrice > 0 ? false : Boolean(p.isFree);
   return {
     id: p.id,
     slug: p.slug,
@@ -1235,8 +1237,8 @@ export function mapBackendTestPaperToFrontend(
     maxMarks: p.maxMarks,
     durationMinutes: p.durationMinutes,
     difficulty: mapDifficultyFromBackend(p.difficulty),
-    price: p.price,
-    isFree: p.isFree,
+    price: resolvedIsFree ? 0 : numericPrice,
+    isFree: resolvedIsFree,
     isPublished: p.isPublished,
     isFeatured: p.isFeatured,
     isArchived: p.isArchived,
@@ -1321,6 +1323,8 @@ export function toBackendQuestionPayload(q: TestQuestion) {
 }
 
 export function toBackendTestPaperPayload(t: TestPaper) {
+  const numericPrice = Math.max(0, Number(t.price ?? 0));
+  const resolvedIsFree = numericPrice > 0 ? false : Boolean(t.isFree);
   return {
     slug: t.slug,
     title: t.title,
@@ -1330,8 +1334,8 @@ export function toBackendTestPaperPayload(t: TestPaper) {
     subject: t.subject,
     durationMinutes: t.durationMinutes,
     difficulty: mapDifficultyToBackend(t.difficulty),
-    price: t.price,
-    isFree: t.isFree,
+    price: resolvedIsFree ? 0 : numericPrice,
+    isFree: resolvedIsFree,
     isPublished: t.isPublished,
     isFeatured: Boolean(t.isFeatured),
     isArchived: Boolean(t.isArchived),

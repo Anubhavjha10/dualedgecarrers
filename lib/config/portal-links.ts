@@ -119,3 +119,18 @@ export function buildStudentPortalTestLoginUrl(test: {
     testId: test.id,
   });
 }
+
+/**
+ * Builds the canonical Student Portal Paid Test purchase URL on
+ * `https://students.dualedgecareers.com` preserving the selected test ID and slug.
+ */
+export function buildStudentPortalTestPurchaseUrl(test: {
+  id: string;
+  slug: string;
+}): string {
+  const target = new URL(
+    `${STUDENT_PORTAL_URL}/test-papers/${encodeURIComponent(test.slug)}`
+  );
+  target.searchParams.set("testId", test.id);
+  return target.toString();
+}

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
@@ -98,13 +98,20 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
   });
 }
 
-export default function CheckoutPage() {
+function CheckoutPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawReturnTo = searchParams.get("returnTo") ?? "";
+  const safeReturnTo =
+    rawReturnTo.startsWith("/test-papers/") && !rawReturnTo.startsWith("//")
+      ? rawReturnTo
+      : "";
   const {
     cart,
     removeFromCart,
     clearCart,
     coupons,
+    testPapers,
     currentUser,
     authHydrated,
     logout,
@@ -375,21 +382,52 @@ export default function CheckoutPage() {
                 </div>
               )}
 
-              <div className="mt-7 flex flex-wrap justify-center gap-3.5">
-                <Link
-                  href="/student/orders"
-                  className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full transition-colors"
-                >
-                  <span>View Order History</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  href="/test-papers"
-                  className="inline-flex items-center gap-2 bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-sm font-bold px-6 py-3 rounded-full transition-colors"
-                >
-                  <span>Access Test Papers</span>
-                </Link>
-              </div>
+              {(() => {
+                const isVerifiedOrder =
+                  createdOrder.status === "Payment Successful" &&
+                  createdOrder.payment.verifiedByBackend;
+                const orderedPaper = createdOrder.items.find(
+                  (it) => it.itemType === "test_paper"
+                );
+                const matchedPaper = orderedPaper
+                  ? testPapers.find(
+                      (t) =>
+                        t.id === orderedPaper.id ||
+                        t.title.trim().toLowerCase() ===
+                          orderedPaper.title.trim().toLowerCase()
+                    )
+                  : undefined;
+                const purchasedTestHref =
+                  safeReturnTo ||
+                  (matchedPaper ? `/test-papers/${matchedPaper.slug}` : "");
+
+                return (
+                  <div className="mt-7 flex flex-wrap justify-center gap-3.5">
+                    {isVerifiedOrder && purchasedTestHref && (
+                      <Link
+                        href={purchasedTestHref}
+                        className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-6 py-3 rounded-full shadow-md shadow-emerald-600/20 transition-colors"
+                      >
+                        <span>Start Purchased Test</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                    )}
+                    <Link
+                      href="/student/orders"
+                      className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full transition-colors"
+                    >
+                      <span>View Order History</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                    <Link
+                      href="/test-papers"
+                      className="inline-flex items-center gap-2 bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-sm font-bold px-6 py-3 rounded-full transition-colors"
+                    >
+                      <span>Access Test Papers</span>
+                    </Link>
+                  </div>
+                );
+              })()}
             </div>
           ) : cart.length === 0 ? (
             <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center shadow-sm">
@@ -550,14 +588,22 @@ export default function CheckoutPage() {
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                       <Link
-                        href="/login?redirect=%2Fcheckout"
+                        href={`/login?redirect=${encodeURIComponent(
+                          safeReturnTo
+                            ? `/checkout?returnTo=${safeReturnTo}`
+                            : "/checkout"
+                        )}`}
                         className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
                       >
                         <LogIn className="w-3.5 h-3.5" />
                         <span>Sign In to Pay</span>
                       </Link>
                       <Link
-                        href="/signup?redirect=%2Fcheckout"
+                        href={`/signup?redirect=${encodeURIComponent(
+                          safeReturnTo
+                            ? `/checkout?returnTo=${safeReturnTo}`
+                            : "/checkout"
+                        )}`}
                         className="inline-flex items-center justify-center gap-1.5 bg-white border border-slate-200 hover:border-[#0D5EF4] text-[#0B1C39] text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
                       >
                         <UserPlus className="w-3.5 h-3.5 text-[#0D5EF4]" />
@@ -579,7 +625,13 @@ export default function CheckoutPage() {
                         type="button"
                         onClick={() => {
                           logout();
-                          router.push("/login?redirect=%2Fcheckout");
+                          router.push(
+                            `/login?redirect=${encodeURIComponent(
+                              safeReturnTo
+                                ? `/checkout?returnTo=${safeReturnTo}`
+                                : "/checkout"
+                            )}`
+                          );
                         }}
                         className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
                       >
@@ -627,7 +679,13 @@ export default function CheckoutPage() {
                         type="button"
                         onClick={() => {
                           logout();
-                          router.push("/login?redirect=%2Fcheckout");
+                          router.push(
+                            `/login?redirect=${encodeURIComponent(
+                              safeReturnTo
+                                ? `/checkout?returnTo=${safeReturnTo}`
+                                : "/checkout"
+                            )}`
+                          );
                         }}
                         className="inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-4 rounded-full transition-colors"
                       >
@@ -659,5 +717,19 @@ export default function CheckoutPage() {
         </div>
       </section>
     </>
+  );
+}
+
+export default function CheckoutPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center p-6 text-sm font-semibold text-[#5C6B7F]">
+          Loading checkout...
+        </div>
+      }
+    >
+      <CheckoutPageInner />
+    </Suspense>
   );
 }
