@@ -587,6 +587,26 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  // Restore session from backend HttpOnly cookie / session via /api/v1/auth/me
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const backendUser = await getCurrentUserApi();
+        if (cancelled) return;
+        const mappedUser = mapBackendUserToFrontend(backendUser);
+        applyAuthenticatedUser(mappedUser);
+        await syncUserWorkspace(mappedUser);
+      } catch {
+        // Unauthenticated or expired session; leave as signed out
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyAuthenticatedUser, syncUserWorkspace]);
+
   const loginWithBackend: PlatformContextValue["loginWithBackend"] = async ({
     identifier,
     password,

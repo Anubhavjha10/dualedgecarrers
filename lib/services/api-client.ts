@@ -94,15 +94,15 @@ async function parseJsonSafe(res: Response): Promise<unknown> {
 
 async function performRefresh(): Promise<string | null> {
   const refreshToken = getRefreshToken();
-  if (!refreshToken) return null;
 
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       try {
         const res = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refreshToken }),
+          body: JSON.stringify(refreshToken ? { refreshToken } : {}),
         });
 
         if (!res.ok) {
@@ -112,32 +112,34 @@ async function performRefresh(): Promise<string | null> {
 
         const json = (await parseJsonSafe(res)) as ApiResponse<RefreshTokenApiPayload> | null;
         const data = json?.data;
-        if (!data?.accessToken || !data?.refreshToken) {
+        if (!data?.accessToken && !res.ok) {
           clearAuthSession();
           return null;
         }
 
-        updateStoredTokens({
-          accessToken: data.accessToken,
-          refreshToken: data.refreshToken,
-          user: data.user
-            ? {
-                id: data.user.id,
-                fullName: data.user.fullName,
-                email: data.user.email,
-                mobile: data.user.phone,
-                whatsapp: data.user.phone,
-                role: data.user.role === "STUDENT" ? "student" : "admin",
-                interestedStream: "Engineering",
-                isActive: data.user.status === "ACTIVE",
-                createdAt: data.user.createdAt
-                  ? data.user.createdAt.split("T")[0]
-                  : new Date().toISOString().split("T")[0],
-              }
-            : undefined,
-        });
+        if (data?.accessToken && data?.refreshToken) {
+          updateStoredTokens({
+            accessToken: data.accessToken,
+            refreshToken: data.refreshToken,
+            user: data.user
+              ? {
+                  id: data.user.id,
+                  fullName: data.user.fullName,
+                  email: data.user.email,
+                  mobile: data.user.phone,
+                  whatsapp: data.user.phone,
+                  role: data.user.role === "STUDENT" ? "student" : "admin",
+                  interestedStream: "Engineering",
+                  isActive: data.user.status === "ACTIVE",
+                  createdAt: data.user.createdAt
+                    ? data.user.createdAt.split("T")[0]
+                    : new Date().toISOString().split("T")[0],
+                }
+              : undefined,
+          });
+        }
 
-        return data.accessToken;
+        return data?.accessToken ?? "__cookie_refreshed__";
       } catch {
         return null;
       } finally {
@@ -162,15 +164,23 @@ export async function apiRequest<T>(
   const { skipAuth, skipRefresh, headers, ...fetchOptions } = options ?? {};
 
   const buildHeaders = (tokenOverride?: string | null): HeadersInit => {
-    const token = tokenOverride !== undefined ? tokenOverride : skipAuth ? null : getAccessToken();
+    const rawToken =
+      tokenOverride !== undefined
+        ? tokenOverride === "__cookie_refreshed__"
+          ? null
+          : tokenOverride
+        : skipAuth
+          ? null
+          : getAccessToken();
     return {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(rawToken ? { Authorization: `Bearer ${rawToken}` } : {}),
       ...headers,
     };
   };
 
   let res = await fetch(url, {
+    credentials: "include",
     ...fetchOptions,
     headers: buildHeaders(),
   });
@@ -179,6 +189,7 @@ export async function apiRequest<T>(
     const newAccessToken = await performRefresh();
     if (newAccessToken) {
       res = await fetch(url, {
+        credentials: "include",
         ...fetchOptions,
         headers: buildHeaders(newAccessToken),
       });

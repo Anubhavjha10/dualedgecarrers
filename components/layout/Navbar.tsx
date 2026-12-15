@@ -4,8 +4,9 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { ChevronDown, LogIn, Menu, Phone, X, ArrowRight } from "lucide-react";
+import { ChevronDown, LayoutDashboard, LogIn, Menu, Phone, X, ArrowRight } from "lucide-react";
 import { BRAND, NAV_ITEMS } from "@/lib/site-data";
+import { usePlatform } from "@/lib/context/PlatformContext";
 
 const STUDENT_PORTAL_URL = "https://students.dualedgecareers.com";
 
@@ -39,6 +40,7 @@ const SERVICE_DROPDOWN_LINKS = [
 
 export default function Navbar() {
   const pathname = usePathname();
+  const { currentUser } = usePlatform();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -164,7 +166,7 @@ export default function Navbar() {
         {/* Center: Primary Navigation Links */}
         <nav
           aria-label="Primary Navigation"
-          className="hidden lg:flex flex-1 items-center justify-center gap-1 xl:gap-2 mx-4"
+          className="hidden lg:flex flex-1 items-center justify-center gap-0.5 xl:gap-1.5 mx-2 xl:mx-3 min-w-0"
         >
           {NAV_ITEMS.map((item) => {
             const isActive =
@@ -196,13 +198,27 @@ export default function Navbar() {
 
         {/* Right: Login + Signature Diagonal Blue Wedge (flush to right viewport edge) + Mobile Toggle */}
         <div className="flex items-center h-full shrink-0">
-          <a
-            href={STUDENT_PORTAL_URL}
-            className="hidden md:inline-flex items-center gap-1.5 mr-2.5 lg:mr-3 px-4 py-2 rounded-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            <span>Login</span>
-          </a>
+          {currentUser ? (
+            <a
+              href={
+                currentUser.role === "admin"
+                  ? "/admin"
+                  : `${STUDENT_PORTAL_URL}/student/dashboard`
+              }
+              className="hidden md:inline-flex items-center gap-1.5 mr-2.5 lg:mr-3 px-4 py-2 rounded-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+            >
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>{currentUser.role === "admin" ? "Admin" : "Dashboard"}</span>
+            </a>
+          ) : (
+            <a
+              href={STUDENT_PORTAL_URL}
+              className="hidden md:inline-flex items-center gap-1.5 mr-2.5 lg:mr-3 px-4 py-2 rounded-full border border-[#0D5EF4]/30 bg-[#EFF7FF] hover:bg-[#0D5EF4] text-[#0D5EF4] hover:text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Login</span>
+            </a>
+          )}
 
           {/* Tablet Menu Toggle (placed left of blue wedge so blue panel touches right edge) */}
           <button
@@ -215,10 +231,10 @@ export default function Navbar() {
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
 
-          <div className="hidden md:flex items-center gap-3.5 h-full bg-[#0D5EF4] nav-diagonal-wedge pl-10 pr-5 lg:pr-7 xl:pr-9 text-white">
+          <div className="hidden md:flex items-center gap-3 h-full bg-[#0D5EF4] nav-diagonal-wedge pl-8 lg:pl-9 pr-4 lg:pr-6 xl:pr-7 text-white shrink-0">
             <a
               href={BRAND.helplines[0].tel}
-              className="hidden xl:flex items-center gap-1.5 text-xs font-semibold text-white/95 hover:text-white transition-colors"
+              className="hidden 2xl:flex items-center gap-1.5 text-xs font-semibold text-white/95 hover:text-white transition-colors whitespace-nowrap"
               title={`Call ${BRAND.helplines[0].display}`}
             >
               <span className="flex items-center justify-center w-8 h-8 rounded-full bg-white/15">

@@ -67,10 +67,51 @@ export default function CoursesPage() {
   return (
     <>
       <PageBanner
-        title="Courses & Packages"
+        title="Courses & Programs"
         breadcrumbLabel="Courses"
-        subtitle="Dynamic preparation programs across Engineering, Medical, and Pre-College Technical Certifications."
+        subtitle="Structured preparation programs, concept-building modules, and career tracks across Engineering, Medical, and Technical Certifications."
       />
+
+      {/* Course Experience Highlights */}
+      <section className="bg-white border-b border-slate-100 py-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              {
+                title: "Structured Syllabus",
+                desc: "Step-by-step modules & topic mastery",
+              },
+              {
+                title: "Concept & Lab Practice",
+                desc: "Guided problem solving & hands-on tracks",
+              },
+              {
+                title: "Integrated Mock Tests",
+                desc: "Built-in assessments with analytics",
+              },
+              {
+                title: "Mentor Support",
+                desc: "Doubt resolution & admission guidance",
+              },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="flex items-start gap-3 rounded-xl bg-[#FAFCFF] border border-slate-200/80 p-4"
+              >
+                <CheckCircle2 className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs sm:text-sm font-bold text-[#0B1C39]">
+                    {item.title}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-[#5C6B7F] mt-0.5">
+                    {item.desc}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
 
       {/* Catalog Controls & Course Grid */}
       <section className="py-14 md:py-18 bg-[#FAFCFF]">
