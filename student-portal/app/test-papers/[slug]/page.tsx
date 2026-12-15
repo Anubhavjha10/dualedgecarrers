@@ -16,12 +16,17 @@ import {
   LogIn,
   Maximize2,
   PlayCircle,
+  ShieldAlert,
   ShieldCheck,
   ShoppingCart,
 } from "lucide-react";
 import OnlineTestEngine from "@/components/tests/OnlineTestEngine";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import { buildLocalTestLoginUrl } from "@/lib/config/test-links";
+import {
+  detectBrowserScreenShare,
+  loadActiveExamAttempt,
+} from "@/lib/services/exam-security";
 import {
   getTestPaperDetailApi,
   mapBackendPublicQuestionToFrontend,
@@ -55,6 +60,7 @@ function TestPaperDetailPageInner() {
   const [enrollSuccessMsg, setEnrollSuccessMsg] = useState("");
   const [enrollError, setEnrollError] = useState("");
   const autoEnrollAttemptRef = useRef<string | null>(null);
+  const autoResumeAttemptRef = useRef<string | null>(null);
 
   const testPaper = testPapers.find((t) => t.slug === params.slug);
   const isAuthenticated = Boolean(currentUser);
@@ -232,16 +238,69 @@ function TestPaperDetailPageInner() {
     .map((qid) => questions.find((q) => q.id === qid))
     .filter((q): q is TestQuestion => Boolean(q));
 
-  const requestFullscreenSafe = () => {
+  // Auto-resume an unsubmitted active attempt across page refresh so violation counters & timer never reset
+  useEffect(() => {
     if (
-      typeof document !== "undefined" &&
-      document.documentElement.requestFullscreen &&
-      !document.fullscreenElement
+      !authHydrated ||
+      !currentUser ||
+      !testPaper ||
+      !unlocked ||
+      started ||
+      loadingPaper
     ) {
-      void document.documentElement.requestFullscreen().catch(() => {
-        // Gracefully ignore if browser blocks fullscreen
-      });
+      return;
     }
+    const resumeKey = `${currentUser.id}::${testPaper.id}`;
+    if (autoResumeAttemptRef.current === resumeKey) return;
+    const existingAttempt = loadActiveExamAttempt(currentUser.id, testPaper.id);
+    if (!existingAttempt) return;
+
+    autoResumeAttemptRef.current = resumeKey;
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRegex.test(testPaper.id)) {
+      setLoadingPaper(true);
+      void getTestPaperDetailApi(testPaper.slug)
+        .then((detail) => {
+          setServerQuestions(
+            detail.questions.map(mapBackendPublicQuestionToFrontend)
+          );
+          setStarted(true);
+        })
+        .catch((err) => {
+          setStartError(
+            err instanceof Error
+              ? err.message
+              : "Unable to restore active exam session."
+          );
+        })
+        .finally(() => {
+          setLoadingPaper(false);
+        });
+    } else {
+      setStarted(true);
+    }
+  }, [authHydrated, currentUser, testPaper, unlocked, started, loadingPaper]);
+
+  const requestFullscreenImmediate = async (): Promise<boolean> => {
+    if (typeof document === "undefined") return false;
+    if (document.fullscreenElement) return true;
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen();
+        return Boolean(document.fullscreenElement);
+      }
+      if (el.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
+        return Boolean(document.fullscreenElement);
+      }
+    } catch {
+      return false;
+    }
+    return false;
   };
 
   const handleStartTest = async () => {
@@ -260,18 +319,30 @@ function TestPaperDetailPageInner() {
       );
       return;
     }
+
+    const screenCheck = detectBrowserScreenShare();
+    if (screenCheck.detected) {
+      setStartError(
+        "Screen recording or screen sharing detected. Please stop it before starting the test."
+      );
+      return;
+    }
+
     setStartError("");
+    const fullscreenPromise = requestFullscreenImmediate();
     const uuidRegex =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     if (uuidRegex.test(testPaper.id)) {
       setLoadingPaper(true);
       try {
-        const detail = await getTestPaperDetailApi(testPaper.slug);
+        const [detail] = await Promise.all([
+          getTestPaperDetailApi(testPaper.slug),
+          fullscreenPromise,
+        ]);
         setServerQuestions(
           detail.questions.map(mapBackendPublicQuestionToFrontend)
         );
-        requestFullscreenSafe();
         setStarted(true);
       } catch (err) {
         setStartError(
@@ -285,7 +356,7 @@ function TestPaperDetailPageInner() {
       return;
     }
 
-    requestFullscreenSafe();
+    await fullscreenPromise;
     setStarted(true);
   };
 
@@ -449,6 +520,40 @@ function TestPaperDetailPageInner() {
               </ul>
             )}
           </div>
+
+          {/* Secure Exam Notice */}
+          {unlocked && (
+            <div className="rounded-2xl bg-[#041F2F] text-white p-5 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#60A5FA]">
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>Exam Security Enabled</span>
+              </div>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs text-slate-200">
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                  <span>Fullscreen mode is required throughout the exam.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                  <span>
+                    Switching tabs or leaving the test counts as a violation.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                  <span>
+                    Three confirmed violations result in automatic submission.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                  <span>
+                    Browser screen-sharing restrictions apply where detectable.
+                  </span>
+                </li>
+              </ul>
+            </div>
+          )}
 
           {startError && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm font-semibold text-rose-700">

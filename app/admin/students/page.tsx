@@ -212,6 +212,18 @@ export default function AdminStudentsPage() {
                   }
                 </p>
                 <p>
+                  Cheating Flagged Attempts:{" "}
+                  <span className="font-bold text-rose-600">
+                    {
+                      results.filter(
+                        (r) =>
+                          r.studentId === selectedStudent.id &&
+                          r.status === "Cheating Detected"
+                      ).length
+                    }
+                  </span>
+                </p>
+                <p>
                   Inquiries:{" "}
                   {
                     inquiries.filter((i) => i.studentId === selectedStudent.id)

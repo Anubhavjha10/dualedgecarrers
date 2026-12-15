@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Award, CheckCircle2, Eye, Printer, X } from "lucide-react";
+import { Award, CheckCircle2, Eye, Printer, ShieldAlert, X } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { TestResult } from "@/lib/types/platform";
@@ -87,6 +87,7 @@ export default function StudentResultsPage() {
                     <th className="py-3.5 px-5">Score</th>
                     <th className="py-3.5 px-5">Correct / Wrong</th>
                     <th className="py-3.5 px-5">Accuracy</th>
+                    <th className="py-3.5 px-5">Status</th>
                     <th className="py-3.5 px-5">Time Taken</th>
                     <th className="py-3.5 px-5">Date</th>
                     <th className="py-3.5 px-5 text-right">Report</th>
@@ -112,6 +113,20 @@ export default function StudentResultsPage() {
                       </td>
                       <td className="py-4 px-5 font-semibold text-[#0B1C39]">
                         {r.accuracyPercentage}%
+                      </td>
+                      <td className="py-4 px-5">
+                        {r.status === "Cheating Detected" ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 whitespace-nowrap">
+                            <ShieldAlert className="w-3 h-3" />
+                            <span>
+                              Cheating Detected ({r.cheatingAttempts ?? 3}/3)
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 whitespace-nowrap">
+                            Completed
+                          </span>
+                        )}
                       </td>
                       <td className="py-4 px-5 text-[#5C6B7F]">
                         {formatDuration(r.timeTakenSeconds)}
@@ -187,6 +202,23 @@ export default function StudentResultsPage() {
                 <div className="text-xs text-[#5C6B7F]">Time</div>
               </div>
             </div>
+
+            {selectedResult.status === "Cheating Detected" && (
+              <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 space-y-2 text-xs text-rose-900">
+                <div className="flex items-center gap-2 font-extrabold uppercase tracking-wider text-rose-700">
+                  <ShieldAlert className="w-4 h-4" />
+                  <span>
+                    Status: Cheating Detected ({selectedResult.cheatingAttempts ?? 3}/3)
+                  </span>
+                </div>
+                {selectedResult.finalViolationReason && (
+                  <p>
+                    <strong>Final Violation Reason:</strong>{" "}
+                    {selectedResult.finalViolationReason}
+                  </p>
+                )}
+              </div>
+            )}
 
             {selectedResult.evaluations.length === 0 ? (
               <div className="rounded-xl bg-[#FAFCFF] border border-slate-200 p-5 text-sm text-[#5C6B7F]">

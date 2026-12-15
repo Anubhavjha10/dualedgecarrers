@@ -211,10 +211,33 @@ export interface QuestionEvaluation {
   explanation: string;
 }
 
+export type ExamViolationReason =
+  | "FULLSCREEN_EXIT"
+  | "TAB_SWITCH"
+  | "WINDOW_BLUR"
+  | "VISIBILITY_HIDDEN"
+  | "NAVIGATION_AWAY"
+  | "SCREEN_SHARE_DETECTED"
+  | "EXTENSION_INTERFERENCE";
+
+export interface ExamViolationRecord {
+  violationNumber: number;
+  reason: ExamViolationReason;
+  reasonLabel: string;
+  occurredAt: string;
+  graceDurationSeconds: number;
+  recoveredWithinGrace: boolean;
+  recoveredAt?: string;
+  triggeredAutoSubmit: boolean;
+}
+
+export type TestSubmissionStatus = "Completed" | "Cheating Detected";
+
 export interface TestResult {
   id: string;
   attemptId: string;
   studentId: string;
+  studentName?: string;
   testPaperId: string;
   testTitle: string;
   examCategory: string;
@@ -226,6 +249,11 @@ export interface TestResult {
   accuracyPercentage: number;
   timeTakenSeconds: number;
   submittedAt: string;
+  status?: TestSubmissionStatus;
+  cheatingAttempts?: number;
+  finalViolationReason?: string;
+  autoSubmitted?: boolean;
+  violations?: ExamViolationRecord[];
   evaluations: QuestionEvaluation[];
 }
 

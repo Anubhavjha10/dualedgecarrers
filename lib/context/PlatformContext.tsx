@@ -8,6 +8,7 @@ import type {
   Course,
   CourseMainCategory,
   CoursePackage,
+  ExamViolationRecord,
   Inquiry,
   Order,
   OrderItem,
@@ -18,9 +19,14 @@ import type {
   TestQuestion,
   TestResult,
   TestSeriesBundle,
+  TestSubmissionStatus,
   User,
   WebsiteContentConfig,
 } from "@/lib/types/platform";
+import {
+  loadResultSecurityArchive,
+  saveResultSecurityMetadata,
+} from "@/lib/services/exam-security";
 import {
   DEFAULT_WEBSITE_CONTENT,
   EMPTY_COURSE_SUBCATEGORIES,
@@ -260,6 +266,14 @@ interface PlatformContextValue {
     testPaperId: string;
     answers: Record<string, number | null>;
     timeTakenSeconds: number;
+    security?: {
+      attemptSessionId?: string;
+      status: TestSubmissionStatus;
+      cheatingAttempts: number;
+      finalViolationReason?: string;
+      autoSubmitted: boolean;
+      violations: ExamViolationRecord[];
+    };
   }) => Promise<TestResult | null>;
   isItemPurchased: (
     itemType: OrderItem["itemType"],
@@ -558,7 +572,35 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const myResults = await getMyTestResultsApi();
-        setResults(myResults.map(mapBackendTestResultToFrontend));
+        const securityArchive = loadResultSecurityArchive();
+        setResults(
+          myResults.map((rawRes) => {
+            const mapped = mapBackendTestResultToFrontend(rawRes);
+            const archived =
+              securityArchive[mapped.id] ?? securityArchive[mapped.attemptId];
+            if (!archived) return mapped;
+            return {
+              ...mapped,
+              studentName: mapped.studentName ?? archived.studentName,
+              status:
+                mapped.status === "Cheating Detected"
+                  ? "Cheating Detected"
+                  : archived.status,
+              cheatingAttempts: Math.max(
+                mapped.cheatingAttempts ?? 0,
+                archived.cheatingAttempts
+              ),
+              finalViolationReason:
+                mapped.finalViolationReason ?? archived.finalViolationReason,
+              autoSubmitted:
+                Boolean(mapped.autoSubmitted) || archived.autoSubmitted,
+              violations:
+                mapped.violations && mapped.violations.length > 0
+                  ? mapped.violations
+                  : archived.violations,
+            };
+          })
+        );
       } catch {
         // Ignore if results unavailable
       }
@@ -1343,13 +1385,55 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     testPaperId,
     answers,
     timeTakenSeconds,
+    security,
   }) => {
+    const resolvedSecurity = security ?? {
+      status: "Completed" as const,
+      cheatingAttempts: 0,
+      autoSubmitted: false,
+      violations: [],
+    };
+
     if (UUID_REGEX.test(testPaperId)) {
       const serverRes = await submitTestAttemptApi(testPaperId, {
         answers,
         timeTakenSeconds,
+        security: resolvedSecurity,
       });
-      const mapped = mapBackendTestResultToFrontend(serverRes);
+      const baseMapped = mapBackendTestResultToFrontend(serverRes);
+      const mapped: TestResult = {
+        ...baseMapped,
+        studentName: baseMapped.studentName ?? currentUser?.fullName,
+        status:
+          baseMapped.status === "Cheating Detected"
+            ? "Cheating Detected"
+            : resolvedSecurity.status,
+        cheatingAttempts: Math.max(
+          baseMapped.cheatingAttempts ?? 0,
+          resolvedSecurity.cheatingAttempts
+        ),
+        finalViolationReason:
+          baseMapped.finalViolationReason ??
+          resolvedSecurity.finalViolationReason,
+        autoSubmitted:
+          Boolean(baseMapped.autoSubmitted) || resolvedSecurity.autoSubmitted,
+        violations:
+          baseMapped.violations && baseMapped.violations.length > 0
+            ? baseMapped.violations
+            : resolvedSecurity.violations,
+      };
+      saveResultSecurityMetadata(mapped.id, {
+        attemptId: mapped.attemptId,
+        testPaperId: mapped.testPaperId,
+        studentId: mapped.studentId,
+        studentName: mapped.studentName ?? currentUser?.fullName,
+        status: mapped.status ?? "Completed",
+        cheatingAttempts: mapped.cheatingAttempts ?? 0,
+        finalViolationReason: mapped.finalViolationReason,
+        autoSubmitted: Boolean(mapped.autoSubmitted),
+        violations: mapped.violations ?? [],
+        recordedAt: new Date().toISOString(),
+      });
       setResults((prev) => [mapped, ...prev]);
       return mapped;
     }
@@ -1360,12 +1444,33 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       .map((qid) => questions.find((q) => q.id === qid))
       .filter((q): q is TestQuestion => Boolean(q));
 
-    const result = gradeTestSubmission({
+    const graded = gradeTestSubmission({
       studentId: currentUser?.id ?? studentProfile.userId,
       testPaper: paper,
       questions: paperQuestions,
       answers,
       timeTakenSeconds,
+    });
+    const result: TestResult = {
+      ...graded,
+      studentName: currentUser?.fullName,
+      status: resolvedSecurity.status,
+      cheatingAttempts: resolvedSecurity.cheatingAttempts,
+      finalViolationReason: resolvedSecurity.finalViolationReason,
+      autoSubmitted: resolvedSecurity.autoSubmitted,
+      violations: resolvedSecurity.violations,
+    };
+    saveResultSecurityMetadata(result.id, {
+      attemptId: result.attemptId,
+      testPaperId: result.testPaperId,
+      studentId: result.studentId,
+      studentName: result.studentName,
+      status: result.status ?? "Completed",
+      cheatingAttempts: result.cheatingAttempts ?? 0,
+      finalViolationReason: result.finalViolationReason,
+      autoSubmitted: Boolean(result.autoSubmitted),
+      violations: result.violations ?? [],
+      recordedAt: new Date().toISOString(),
     });
     setResults((prev) => [result, ...prev]);
     return result;

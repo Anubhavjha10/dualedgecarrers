@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -19,10 +19,14 @@ import {
   Minimize2,
   Printer,
   RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
   X,
   XCircle,
 } from "lucide-react";
 import type {
+  ExamViolationReason,
+  ExamViolationRecord,
   PublicTestQuestion,
   TestPaper,
   TestQuestion,
@@ -31,6 +35,18 @@ import type {
 import { sanitizeQuestionsForExam } from "@/lib/services/backend-adapters";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import MathText from "@/components/ui/MathText";
+import {
+  MAX_CHEATING_ATTEMPTS,
+  VIOLATION_GRACE_SECONDS,
+  clearActiveExamAttempt,
+  createFreshExamAttempt,
+  detectBrowserScreenShare,
+  getViolationReasonLabel,
+  loadActiveExamAttempt,
+  saveActiveExamAttempt,
+  syncViolationLogToBackend,
+  type ActiveExamAttemptState,
+} from "@/lib/services/exam-security";
 
 type QuestionPaletteStatus =
   | "not_visited"
@@ -62,6 +78,7 @@ export default function OnlineTestEngine({
   const hasExamAccess =
     Boolean(currentUser) &&
     (currentUser?.role === "admin" || isTestUnlocked(testPaper));
+  const studentUid = currentUser?.id ?? "guest";
 
   const publicQuestions = useMemo(
     () =>
@@ -81,15 +98,43 @@ export default function OnlineTestEngine({
 
   const totalSeconds = Math.max(60, testPaper.durationMinutes * 60);
 
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, number | null>>({});
-  const [visited, setVisited] = useState<Record<string, boolean>>(() =>
-    publicQuestions[0] ? { [publicQuestions[0].id]: true } : {}
+  const [initialAttempt] = useState<ActiveExamAttemptState | null>(() => {
+    if (typeof window === "undefined" || !hasExamAccess) return null;
+    return (
+      loadActiveExamAttempt(studentUid, testPaper.id) ??
+      createFreshExamAttempt({
+        studentId: studentUid,
+        testPaperId: testPaper.id,
+        durationSeconds: totalSeconds,
+        firstQuestionId: publicQuestions[0]?.id,
+      })
+    );
+  });
+
+  const [attemptSessionId, setAttemptSessionId] = useState<string>(
+    () => initialAttempt?.attemptSessionId ?? `attsec-${Date.now()}`
   );
+  const [startedAtMs, setStartedAtMs] = useState<number>(
+    () => initialAttempt?.startedAtMs ?? Date.now()
+  );
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, number | null>>(
+    () => initialAttempt?.answers ?? {}
+  );
+  const [visited, setVisited] = useState<Record<string, boolean>>(() => {
+    if (initialAttempt?.visited && Object.keys(initialAttempt.visited).length > 0) {
+      return initialAttempt.visited;
+    }
+    return publicQuestions[0] ? { [publicQuestions[0].id]: true } : {};
+  });
   const [markedForReview, setMarkedForReview] = useState<
     Record<string, boolean>
-  >({});
-  const [secondsLeft, setSecondsLeft] = useState(totalSeconds);
+  >(() => initialAttempt?.markedForReview ?? {});
+  const [secondsLeft, setSecondsLeft] = useState<number>(() => {
+    if (!initialAttempt) return totalSeconds;
+    const elapsed = Math.floor((Date.now() - initialAttempt.startedAtMs) / 1000);
+    return Math.max(1, totalSeconds - Math.max(0, elapsed));
+  });
   const [submitting, setSubmitting] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<TestResult | null>(
     null
@@ -97,23 +142,110 @@ export default function OnlineTestEngine({
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenSupported, setFullscreenSupported] = useState(true);
+  const [securityArmed, setSecurityArmed] = useState(false);
+  const [examLocked, setExamLocked] = useState(false);
+  const [cheatingAttempts, setCheatingAttempts] = useState<number>(
+    () => initialAttempt?.cheatingAttempts ?? 0
+  );
+  const [violations, setViolations] = useState<ExamViolationRecord[]>(
+    () => initialAttempt?.violations ?? []
+  );
+  const [activeGraceDeadlineMs, setActiveGraceDeadlineMs] = useState<
+    number | null
+  >(() => initialAttempt?.activeGraceDeadlineMs ?? null);
+  const [activeViolationReason, setActiveViolationReason] =
+    useState<ExamViolationReason | null>(
+      () => initialAttempt?.activeViolationReason ?? null
+    );
+  const [activeViolationLabel, setActiveViolationLabel] = useState<
+    string | null
+  >(() => initialAttempt?.activeViolationLabel ?? null);
+  const [graceSecondsLeft, setGraceSecondsLeft] = useState<number>(() => {
+    if (!initialAttempt?.activeGraceDeadlineMs) return VIOLATION_GRACE_SECONDS;
+    return Math.max(
+      0,
+      Math.ceil((initialAttempt.activeGraceDeadlineMs - Date.now()) / 1000)
+    );
+  });
+  const [pendingSync, setPendingSync] = useState<boolean>(
+    () => initialAttempt?.pendingSync ?? false
+  );
+  const [securityBannerNotice, setSecurityBannerNotice] = useState("");
   const [reviewFilter, setReviewFilter] = useState<
     "all" | "correct" | "incorrect" | "unanswered"
   >("all");
 
+  const answersRef = useRef(answers);
+  const secondsLeftRef = useRef(secondsLeft);
+  const cheatingAttemptsRef = useRef(cheatingAttempts);
+  const violationsRef = useRef(violations);
+  const activeGraceRef = useRef<number | null>(activeGraceDeadlineMs);
+  const lastViolationAtRef = useRef<number>(0);
+  const autoSubmitLockRef = useRef(false);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const securityArmedAtRef = useRef<number>(0);
+
+  answersRef.current = answers;
+  secondsLeftRef.current = secondsLeft;
+  cheatingAttemptsRef.current = cheatingAttempts;
+  violationsRef.current = violations;
+  activeGraceRef.current = activeGraceDeadlineMs;
+
   useEffect(() => {
     const syncFullscreen = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const el = document as Document & { webkitFullscreenElement?: Element | null };
+      const fs = Boolean(document.fullscreenElement || el.webkitFullscreenElement);
+      setIsFullscreen(fs);
+      if (fs && !securityArmed) {
+        setSecurityArmed(true);
+        securityArmedAtRef.current = Date.now();
+      }
     };
+    const supported = Boolean(
+      document.fullscreenEnabled ||
+        (document as Document & { webkitFullscreenEnabled?: boolean })
+          .webkitFullscreenEnabled
+    );
+    setFullscreenSupported(supported);
     syncFullscreen();
+    if (!supported && !securityArmed) {
+      setSecurityArmed(true);
+      securityArmedAtRef.current = Date.now();
+    }
     document.addEventListener("fullscreenchange", syncFullscreen);
-    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+    document.addEventListener("webkitfullscreenchange", syncFullscreen);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+      document.removeEventListener("webkitfullscreenchange", syncFullscreen);
+    };
+  }, [securityArmed]);
+
+  const requestFullscreenSafe = useCallback(async () => {
+    if (typeof document === "undefined") return false;
+    if (document.fullscreenElement) return true;
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen();
+        return Boolean(document.fullscreenElement);
+      }
+      if (el.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
   }, []);
 
   const toggleFullscreen = () => {
     if (typeof document === "undefined") return;
     if (!document.fullscreenElement) {
-      void document.documentElement.requestFullscreen?.().catch(() => {});
+      void requestFullscreenSafe();
     } else {
       void document.exitFullscreen?.().catch(() => {});
     }
@@ -125,37 +257,424 @@ export default function OnlineTestEngine({
     }
   };
 
-  const handleFinalSubmit = useCallback(async () => {
-    if (submittedResult || submitting) return;
-    setShowSubmitConfirm(false);
-    setSubmitting(true);
-    try {
-      const elapsed = Math.max(1, totalSeconds - secondsLeft);
-      const res = await submitTestAttempt({
-        testPaperId: testPaper.id,
-        answers,
-        timeTakenSeconds: elapsed,
-      });
-      if (res) {
-        setSubmittedResult(res);
-        exitFullscreenIfActive();
-      }
-    } finally {
-      setSubmitting(false);
-    }
+  useEffect(() => {
+    if (!hasExamAccess || submittedResult) return;
+    saveActiveExamAttempt({
+      attemptSessionId,
+      studentId: studentUid,
+      testPaperId: testPaper.id,
+      startedAtMs,
+      durationSeconds: totalSeconds,
+      answers,
+      markedForReview,
+      visited,
+      cheatingAttempts,
+      violations,
+      activeGraceDeadlineMs,
+      activeViolationReason,
+      activeViolationLabel,
+      pendingSync,
+      submitted: false,
+      integrityHash: "",
+    });
   }, [
+    hasExamAccess,
     submittedResult,
-    submitting,
-    totalSeconds,
-    secondsLeft,
-    submitTestAttempt,
+    attemptSessionId,
+    studentUid,
     testPaper.id,
+    startedAtMs,
+    totalSeconds,
     answers,
+    markedForReview,
+    visited,
+    cheatingAttempts,
+    violations,
+    activeGraceDeadlineMs,
+    activeViolationReason,
+    activeViolationLabel,
+    pendingSync,
   ]);
 
-  // Countdown timer
   useEffect(() => {
-    if (submittedResult || publicQuestions.length === 0) return;
+    if (!pendingSync || submittedResult) return;
+    const flushPending = async () => {
+      const ok = await syncViolationLogToBackend({
+        testPaperId: testPaper.id,
+        attemptSessionId,
+        studentId: studentUid,
+        cheatingAttempts: cheatingAttemptsRef.current,
+        violations: violationsRef.current,
+      });
+      if (ok) setPendingSync(false);
+    };
+    window.addEventListener("online", flushPending);
+    return () => window.removeEventListener("online", flushPending);
+  }, [pendingSync, submittedResult, testPaper.id, attemptSessionId, studentUid]);
+
+  const handleFinalSubmit = useCallback(
+    async (cheatMeta?: { reasonLabel: string; violationsOverride?: ExamViolationRecord[] }) => {
+      if (submittedResult || submitting) return;
+      if (autoSubmitLockRef.current && !cheatMeta) return;
+      if (cheatMeta && autoSubmitLockRef.current) return;
+      autoSubmitLockRef.current = true;
+      setShowSubmitConfirm(false);
+      setExamLocked(true);
+      setSubmitting(true);
+
+      const finalViolations = cheatMeta?.violationsOverride ?? violationsRef.current;
+      const finalAttempts = cheatMeta
+        ? Math.max(cheatingAttemptsRef.current, finalViolations.length)
+        : cheatingAttemptsRef.current;
+      const isCheatingSubmission = Boolean(cheatMeta);
+
+      try {
+        if (finalViolations.length > 0) {
+          await syncViolationLogToBackend({
+            testPaperId: testPaper.id,
+            attemptSessionId,
+            studentId: studentUid,
+            cheatingAttempts: finalAttempts,
+            violations: finalViolations,
+          });
+        }
+
+        const elapsed = Math.max(1, totalSeconds - secondsLeftRef.current);
+        const res = await submitTestAttempt({
+          testPaperId: testPaper.id,
+          answers: answersRef.current,
+          timeTakenSeconds: elapsed,
+          security: {
+            attemptSessionId,
+            status: isCheatingSubmission ? "Cheating Detected" : "Completed",
+            cheatingAttempts: finalAttempts,
+            finalViolationReason: cheatMeta?.reasonLabel,
+            autoSubmitted: isCheatingSubmission,
+            violations: finalViolations,
+          },
+        });
+        if (res) {
+          clearActiveExamAttempt(studentUid, testPaper.id);
+          setActiveGraceDeadlineMs(null);
+          setSubmittedResult(res);
+          exitFullscreenIfActive();
+        } else {
+          autoSubmitLockRef.current = false;
+          setExamLocked(false);
+        }
+      } catch {
+        autoSubmitLockRef.current = false;
+        setExamLocked(false);
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [
+      submittedResult,
+      submitting,
+      testPaper.id,
+      attemptSessionId,
+      studentUid,
+      totalSeconds,
+      submitTestAttempt,
+    ]
+  );
+
+  useEffect(() => {
+    if (
+      !hasExamAccess ||
+      submittedResult ||
+      autoSubmitLockRef.current ||
+      publicQuestions.length === 0
+    ) {
+      return;
+    }
+    if (cheatingAttempts >= MAX_CHEATING_ATTEMPTS) {
+      const lastReason =
+        violations[violations.length - 1]?.reasonLabel ||
+        "Maximum cheating violations reached";
+      void handleFinalSubmit({ reasonLabel: lastReason });
+    }
+  }, [
+    hasExamAccess,
+    submittedResult,
+    publicQuestions.length,
+    cheatingAttempts,
+    violations,
+    handleFinalSubmit,
+  ]);
+
+  const recordViolation = useCallback(
+    (reason: ExamViolationReason) => {
+      if (
+        !hasExamAccess ||
+        submittedResult ||
+        submitting ||
+        autoSubmitLockRef.current ||
+        examLocked
+      ) {
+        return;
+      }
+
+      const now = Date.now();
+      if (now - securityArmedAtRef.current < 400) return;
+
+      if (activeGraceRef.current !== null || now - lastViolationAtRef.current < 1500) {
+        return;
+      }
+
+      lastViolationAtRef.current = now;
+      const nextCount = Math.min(
+        MAX_CHEATING_ATTEMPTS,
+        cheatingAttemptsRef.current + 1
+      );
+      const reasonLabel = getViolationReasonLabel(reason);
+      const isThirdStrike = nextCount >= MAX_CHEATING_ATTEMPTS;
+
+      const newRecord: ExamViolationRecord = {
+        violationNumber: nextCount,
+        reason,
+        reasonLabel,
+        occurredAt: new Date(now).toISOString(),
+        graceDurationSeconds: isThirdStrike ? 0 : VIOLATION_GRACE_SECONDS,
+        recoveredWithinGrace: false,
+        triggeredAutoSubmit: isThirdStrike,
+      };
+
+      const updatedViolations = [...violationsRef.current, newRecord];
+      cheatingAttemptsRef.current = nextCount;
+      violationsRef.current = updatedViolations;
+
+      setCheatingAttempts(nextCount);
+      setViolations(updatedViolations);
+
+      void syncViolationLogToBackend({
+        testPaperId: testPaper.id,
+        attemptSessionId,
+        studentId: studentUid,
+        cheatingAttempts: nextCount,
+        violations: updatedViolations,
+      }).then((synced) => {
+        if (!synced) setPendingSync(true);
+      });
+
+      if (isThirdStrike) {
+        setActiveGraceDeadlineMs(null);
+        setActiveViolationReason(reason);
+        setActiveViolationLabel(reasonLabel);
+        void handleFinalSubmit({
+          reasonLabel,
+          violationsOverride: updatedViolations,
+        });
+        return;
+      }
+
+      const deadline = now + VIOLATION_GRACE_SECONDS * 1000;
+      activeGraceRef.current = deadline;
+      setActiveGraceDeadlineMs(deadline);
+      setActiveViolationReason(reason);
+      setActiveViolationLabel(reasonLabel);
+      setGraceSecondsLeft(VIOLATION_GRACE_SECONDS);
+    },
+    [
+      hasExamAccess,
+      submittedResult,
+      submitting,
+      examLocked,
+      testPaper.id,
+      attemptSessionId,
+      studentUid,
+      handleFinalSubmit,
+    ]
+  );
+
+  useEffect(() => {
+    if (
+      !hasExamAccess ||
+      !securityArmed ||
+      submittedResult ||
+      examLocked ||
+      publicQuestions.length === 0
+    ) {
+      return;
+    }
+
+    const onFullscreenChange = () => {
+      const docEl = document as Document & {
+        webkitFullscreenElement?: Element | null;
+      };
+      const fs = Boolean(document.fullscreenElement || docEl.webkitFullscreenElement);
+      if (fullscreenSupported && !fs) {
+        recordViolation("FULLSCREEN_EXIT");
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        recordViolation("TAB_SWITCH");
+      }
+    };
+
+    const onWindowBlur = () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = setTimeout(() => {
+        if (!document.hasFocus() && !document.hidden) {
+          recordViolation("WINDOW_BLUR");
+        }
+      }, 350);
+    };
+
+    const onWindowFocus = () => {
+      if (blurTimerRef.current) {
+        clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
+    };
+
+    const onPageHide = () => {
+      if (activeGraceRef.current === null && !autoSubmitLockRef.current) {
+        const now = Date.now();
+        if (now - lastViolationAtRef.current >= 1500) {
+          const nextCount = Math.min(
+            MAX_CHEATING_ATTEMPTS,
+            cheatingAttemptsRef.current + 1
+          );
+          const navRecord: ExamViolationRecord = {
+            violationNumber: nextCount,
+            reason: "NAVIGATION_AWAY",
+            reasonLabel: getViolationReasonLabel("NAVIGATION_AWAY"),
+            occurredAt: new Date(now).toISOString(),
+            graceDurationSeconds:
+              nextCount >= MAX_CHEATING_ATTEMPTS ? 0 : VIOLATION_GRACE_SECONDS,
+            recoveredWithinGrace: false,
+            triggeredAutoSubmit: nextCount >= MAX_CHEATING_ATTEMPTS,
+          };
+          const updated = [...violationsRef.current, navRecord];
+          saveActiveExamAttempt({
+            attemptSessionId,
+            studentId: studentUid,
+            testPaperId: testPaper.id,
+            startedAtMs,
+            durationSeconds: totalSeconds,
+            answers: answersRef.current,
+            markedForReview,
+            visited,
+            cheatingAttempts: nextCount,
+            violations: updated,
+            activeGraceDeadlineMs:
+              nextCount >= MAX_CHEATING_ATTEMPTS
+                ? null
+                : now + VIOLATION_GRACE_SECONDS * 1000,
+            activeViolationReason: "NAVIGATION_AWAY",
+            activeViolationLabel: navRecord.reasonLabel,
+            pendingSync: true,
+            submitted: false,
+            integrityHash: "",
+          });
+        }
+      }
+    };
+
+    const screenTimer = setInterval(() => {
+      const check = detectBrowserScreenShare();
+      if (check.detected) {
+        recordViolation("SCREEN_SHARE_DETECTED");
+      }
+    }, 4000);
+
+    const onEnterPiP = () => recordViolation("SCREEN_SHARE_DETECTED");
+
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener("enterpictureinpicture", onEnterPiP);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
+    window.addEventListener("pagehide", onPageHide);
+
+    return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+      clearInterval(screenTimer);
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("enterpictureinpicture", onEnterPiP);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [
+    hasExamAccess,
+    securityArmed,
+    submittedResult,
+    examLocked,
+    publicQuestions.length,
+    fullscreenSupported,
+    recordViolation,
+    attemptSessionId,
+    studentUid,
+    testPaper.id,
+    startedAtMs,
+    totalSeconds,
+    markedForReview,
+    visited,
+  ]);
+
+  useEffect(() => {
+    if (!activeGraceDeadlineMs || submittedResult || examLocked) return;
+
+    const tickGrace = () => {
+      const docEl = document as Document & {
+        webkitFullscreenElement?: Element | null;
+      };
+      const fsActive =
+        !fullscreenSupported ||
+        Boolean(document.fullscreenElement || docEl.webkitFullscreenElement);
+      const focusedAndVisible = !document.hidden && document.hasFocus();
+      const screenClear = !detectBrowserScreenShare().detected;
+
+      if (fsActive && focusedAndVisible && screenClear) {
+        const recoveredAt = new Date().toISOString();
+        setViolations((prev) =>
+          prev.map((v, i) =>
+            i === prev.length - 1 ? { ...v, recoveredWithinGrace: true, recoveredAt } : v
+          )
+        );
+        activeGraceRef.current = null;
+        setActiveGraceDeadlineMs(null);
+        setActiveViolationReason(null);
+        setActiveViolationLabel(null);
+        return;
+      }
+
+      const remaining = Math.ceil((activeGraceDeadlineMs - Date.now()) / 1000);
+      if (remaining <= 0) {
+        setGraceSecondsLeft(0);
+        const reasonText = activeViolationLabel
+          ? `${activeViolationLabel} (did not return within ${VIOLATION_GRACE_SECONDS}s grace period)`
+          : `Failed to restore secure exam state within ${VIOLATION_GRACE_SECONDS}s grace period`;
+        void handleFinalSubmit({ reasonLabel: reasonText });
+        return;
+      }
+      setGraceSecondsLeft(remaining);
+    };
+
+    tickGrace();
+    const timer = setInterval(tickGrace, 250);
+    return () => clearInterval(timer);
+  }, [
+    activeGraceDeadlineMs,
+    submittedResult,
+    examLocked,
+    fullscreenSupported,
+    activeViolationLabel,
+    handleFinalSubmit,
+  ]);
+
+  useEffect(() => {
+    if (!securityArmed || submittedResult || examLocked || publicQuestions.length === 0) {
+      return;
+    }
     const timer = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -166,14 +685,24 @@ export default function OnlineTestEngine({
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [submittedResult, publicQuestions.length]);
+  }, [securityArmed, submittedResult, examLocked, publicQuestions.length]);
 
-  // Auto-submit when timer hits 0
   useEffect(() => {
-    if (secondsLeft === 0 && !submittedResult && publicQuestions.length > 0) {
+    if (
+      securityArmed &&
+      secondsLeft === 0 &&
+      !submittedResult &&
+      publicQuestions.length > 0
+    ) {
       void handleFinalSubmit();
     }
-  }, [secondsLeft, submittedResult, publicQuestions.length, handleFinalSubmit]);
+  }, [
+    securityArmed,
+    secondsLeft,
+    submittedResult,
+    publicQuestions.length,
+    handleFinalSubmit,
+  ]);
 
   const currentQuestion = publicQuestions[currentIdx];
 
@@ -191,13 +720,13 @@ export default function OnlineTestEngine({
   };
 
   const selectOption = (optionIdx: number) => {
-    if (!currentQuestion) return;
+    if (!currentQuestion || examLocked || submittedResult) return;
     setVisited((prev) => ({ ...prev, [currentQuestion.id]: true }));
     setAnswers((prev) => ({ ...prev, [currentQuestion.id]: optionIdx }));
   };
 
   const clearResponse = () => {
-    if (!currentQuestion) return;
+    if (!currentQuestion || examLocked || submittedResult) return;
     setAnswers((prev) => {
       const next = { ...prev };
       delete next[currentQuestion.id];
@@ -263,13 +792,37 @@ export default function OnlineTestEngine({
   }, [publicQuestions, getQuestionStatus, answers]);
 
   const handleRetry = () => {
+    clearActiveExamAttempt(studentUid, testPaper.id);
+    const fresh = createFreshExamAttempt({
+      studentId: studentUid,
+      testPaperId: testPaper.id,
+      durationSeconds: totalSeconds,
+      firstQuestionId: publicQuestions[0]?.id,
+    });
+    autoSubmitLockRef.current = false;
+    activeGraceRef.current = null;
+    cheatingAttemptsRef.current = 0;
+    violationsRef.current = [];
+    lastViolationAtRef.current = 0;
+
+    setAttemptSessionId(fresh.attemptSessionId);
+    setStartedAtMs(fresh.startedAtMs);
     setAnswers({});
     setMarkedForReview({});
     setVisited(publicQuestions[0] ? { [publicQuestions[0].id]: true } : {});
     setCurrentIdx(0);
     setSecondsLeft(totalSeconds);
+    setCheatingAttempts(0);
+    setViolations([]);
+    setActiveGraceDeadlineMs(null);
+    setActiveViolationReason(null);
+    setActiveViolationLabel(null);
+    setExamLocked(false);
+    setPendingSync(false);
+    setSecurityArmed(false);
     setSubmittedResult(null);
     setReviewFilter("all");
+    void requestFullscreenSafe();
   };
 
   // POST-SUBMISSION RESULT & SOLUTIONS FULL-SCREEN VIEW
@@ -323,12 +876,28 @@ export default function OnlineTestEngine({
           <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-100">
               <div>
-                <span className="inline-block text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-50 text-emerald-700">
-                  Test Submitted &amp; Evaluated
-                </span>
+                {submittedResult.status === "Cheating Detected" ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>CHEATING DETECTED — AUTO-SUBMITTED</span>
+                  </span>
+                ) : (
+                  <span className="inline-block text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-50 text-emerald-700">
+                    Test Submitted &amp; Evaluated
+                  </span>
+                )}
                 <h2 className="mt-2 text-2xl font-bold text-[#0B1C39]">
                   {submittedResult.testTitle}
                 </h2>
+                {submittedResult.status === "Cheating Detected" && (
+                  <p className="mt-1.5 text-xs sm:text-sm font-semibold text-rose-700">
+                    Cheating Attempts: {submittedResult.cheatingAttempts ?? 3}/
+                    {MAX_CHEATING_ATTEMPTS}
+                    {submittedResult.finalViolationReason
+                      ? ` • Final Reason: ${submittedResult.finalViolationReason}`
+                      : ""}
+                  </p>
+                )}
               </div>
               <Link
                 href="/student/results"
@@ -630,10 +1199,51 @@ export default function OnlineTestEngine({
     </>
   );
 
+  const watermarkText = `${currentUser?.fullName || "Student"} • ${currentUser?.email || studentUid} • ${testPaper.id} • ${attemptSessionId}`;
+
   return (
-    <div className="fixed inset-0 z-50 h-screen w-screen flex flex-col bg-[#F4F7FB] overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 h-screen w-screen flex flex-col bg-[#F4F7FB] overflow-hidden select-none"
+      onCopy={(e) => {
+        e.preventDefault();
+        setSecurityBannerNotice("Copying question text is disabled during the exam.");
+      }}
+      onCut={(e) => e.preventDefault()}
+      onPaste={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setSecurityBannerNotice("Right-click context menu is disabled during the exam.");
+      }}
+      onKeyDown={(e) => {
+        if (
+          e.key === "PrintScreen" ||
+          ((e.ctrlKey || e.metaKey) &&
+            (e.key.toLowerCase() === "p" || e.key.toLowerCase() === "s"))
+        ) {
+          e.preventDefault();
+          setSecurityBannerNotice(
+            "Printing and screenshot shortcuts are restricted inside the exam window."
+          );
+        }
+      }}
+    >
+      {/* Dynamic Student Identity Watermark */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-10 overflow-hidden opacity-[0.045] flex flex-wrap items-center justify-center gap-16 -rotate-12"
+      >
+        {Array.from({ length: 12 }).map((_, i) => (
+          <span
+            key={i}
+            className="text-xs sm:text-sm font-extrabold text-[#0B1C39] whitespace-nowrap"
+          >
+            {watermarkText}
+          </span>
+        ))}
+      </div>
+
       {/* Top Fullscreen Exam Bar */}
-      <header className="h-16 shrink-0 bg-[#041F2F] text-white px-4 sm:px-6 flex items-center justify-between gap-4 border-b border-white/10">
+      <header className="relative z-20 min-h-16 shrink-0 bg-[#041F2F] text-white px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-4 border-b border-white/10">
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative w-9 h-9 rounded-lg bg-white overflow-hidden shrink-0 hidden sm:block">
             <Image
@@ -677,10 +1287,42 @@ export default function OnlineTestEngine({
           </div>
         )}
 
-        {/* Timer + Fullscreen + Palette + Submit */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Security Status + Cheating Attempts + Timer + Fullscreen + Palette + Submit */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <span
+            className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold ${
+              isFullscreen || !fullscreenSupported
+                ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/30"
+                : "bg-rose-500/25 text-rose-100 border border-rose-400/40"
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>
+              {isFullscreen
+                ? "Fullscreen Active"
+                : !fullscreenSupported
+                  ? "Security Active"
+                  : "Fullscreen Required"}
+            </span>
+          </span>
+
           <div
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full font-mono text-xs sm:text-sm font-bold tabular-nums ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold border ${
+              cheatingAttempts === 0
+                ? "bg-white/10 text-slate-100 border-white/20"
+                : cheatingAttempts === 1
+                  ? "bg-amber-500 text-[#0B1C39] border-amber-300"
+                  : "bg-rose-600 text-white border-rose-300"
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              Cheating Attempts: {cheatingAttempts}/{MAX_CHEATING_ATTEMPTS}
+            </span>
+          </div>
+
+          <div
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full font-mono text-xs sm:text-sm font-bold tabular-nums ${
               secondsLeft <= 120
                 ? "bg-rose-500 text-white animate-pulse"
                 : secondsLeft <= 300
@@ -708,7 +1350,7 @@ export default function OnlineTestEngine({
           <button
             type="button"
             onClick={() => setMobilePaletteOpen(true)}
-            className="lg:hidden inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-3 py-2 rounded-full"
+            className="lg:hidden inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-3 py-1.5 rounded-full"
           >
             <LayoutGrid className="w-4 h-4" />
             <span>
@@ -718,14 +1360,27 @@ export default function OnlineTestEngine({
 
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || examLocked}
             onClick={() => setShowSubmitConfirm(true)}
-            className="bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-xs sm:text-sm font-bold px-4 sm:px-5 py-2 rounded-full shadow transition-colors"
+            className="bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-xs sm:text-sm font-bold px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-full shadow transition-colors"
           >
             {submitting ? "Submitting..." : "Submit Test"}
           </button>
         </div>
       </header>
+
+      {securityBannerNotice && (
+        <div className="relative z-20 bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-center text-xs font-semibold text-amber-900 flex items-center justify-center gap-2">
+          <span>{securityBannerNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSecurityBannerNotice("")}
+            className="underline font-bold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Main 2-Pane Split Exam Workspace */}
       <div className="flex-1 flex overflow-hidden">
@@ -878,6 +1533,86 @@ export default function OnlineTestEngine({
           >
             {paletteSidebarContent}
           </aside>
+        </div>
+      )}
+
+      {/* Initial Fullscreen Activation Overlay if browser blocked auto-fullscreen */}
+      {!securityArmed && fullscreenSupported && !activeGraceDeadlineMs && !submittedResult && (
+        <div className="fixed inset-0 z-50 bg-[#041F2F]/90 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-7 text-center shadow-2xl space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center mx-auto">
+              <Maximize2 className="w-7 h-7" />
+            </div>
+            <h2 className="text-xl font-extrabold text-[#0B1C39]">
+              Fullscreen Mode Required to Start Exam
+            </h2>
+            <p className="text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
+              Your exam timer will start as soon as you enter fullscreen mode.
+              Current violations: <strong>{cheatingAttempts}/{MAX_CHEATING_ATTEMPTS}</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => void requestFullscreenSafe()}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3.5 rounded-full transition-colors"
+            >
+              <Maximize2 className="w-4 h-4" />
+              <span>Enter Fullscreen &amp; Start Timer</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 10-Second Violation Grace Warning Overlay (1st & 2nd violations) */}
+      {activeGraceDeadlineMs !== null && !submittedResult && (
+        <div className="fixed inset-0 z-50 bg-rose-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border-2 border-rose-500 max-w-lg w-full p-7 sm:p-8 shadow-2xl space-y-5 text-center">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-rose-100 text-rose-800 text-xs font-extrabold uppercase tracking-wider">
+              <ShieldAlert className="w-4 h-4" />
+              <span>Cheating Attempts: {cheatingAttempts}/{MAX_CHEATING_ATTEMPTS}</span>
+            </div>
+
+            <h2 className="text-2xl font-extrabold text-rose-700 tracking-tight">
+              CHEATING ATTEMPT DETECTED
+            </h2>
+
+            <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 space-y-1">
+              <div className="text-xs font-bold uppercase tracking-wider text-rose-600">
+                Detected Reason
+              </div>
+              <p className="text-sm sm:text-base font-bold text-[#0B1C39]">
+                {activeViolationLabel ||
+                  (activeViolationReason
+                    ? getViolationReasonLabel(activeViolationReason)
+                    : "Security violation detected")}
+              </p>
+            </div>
+
+            <div className="flex flex-col items-center">
+              <div className="w-20 h-20 rounded-full bg-rose-600 text-white flex items-center justify-center text-3xl font-extrabold tabular-nums shadow-lg shadow-rose-500/30">
+                {graceSecondsLeft}s
+              </div>
+              <p className="mt-3 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
+                Return to the active exam window and restore fullscreen within{" "}
+                <strong className="text-[#0B1C39]">{graceSecondsLeft} seconds</strong>,
+                or your test will be submitted automatically as{" "}
+                <strong>Cheating Detected</strong>.
+              </p>
+              {cheatingAttempts === 2 && (
+                <p className="mt-2 text-xs font-bold text-rose-700">
+                  Final Warning: A 3rd violation will immediately submit your test with no grace period.
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void requestFullscreenSafe()}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3.5 rounded-full shadow-md transition-colors"
+            >
+              <Maximize2 className="w-4 h-4" />
+              <span>Restore Fullscreen &amp; Resume Test</span>
+            </button>
+          </div>
         </div>
       )}
 

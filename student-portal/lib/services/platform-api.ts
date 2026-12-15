@@ -1095,6 +1095,7 @@ export interface BackendTestResultResponse {
   id: string;
   attemptId: string;
   studentId: string | null;
+  studentName?: string | null;
   testPaperId: string;
   testTitle: string;
   examCategory: string;
@@ -1106,6 +1107,12 @@ export interface BackendTestResultResponse {
   accuracyPercentage: number;
   timeTakenSeconds: number;
   submittedAt: string;
+  status?: string | null;
+  submissionStatus?: string | null;
+  cheatingAttempts?: number | null;
+  finalViolationReason?: string | null;
+  autoSubmitted?: boolean | null;
+  violations?: TestResult["violations"];
   evaluations: Array<{
     questionId: string;
     questionText: string;
@@ -1241,10 +1248,14 @@ export function mapBackendTestPaperToFrontend(
 export function mapBackendTestResultToFrontend(
   r: BackendTestResultResponse
 ): TestResult {
+  const rawStatus = (r.status || r.submissionStatus || "").toLowerCase();
+  const isCheating =
+    rawStatus.includes("cheat") || Number(r.cheatingAttempts ?? 0) >= 3;
   return {
     id: r.id,
     attemptId: r.attemptId,
     studentId: r.studentId ?? "guest",
+    studentName: r.studentName ?? undefined,
     testPaperId: r.testPaperId,
     testTitle: r.testTitle,
     examCategory: r.examCategory,
@@ -1258,6 +1269,12 @@ export function mapBackendTestResultToFrontend(
     submittedAt: r.submittedAt
       ? r.submittedAt.split("T")[0]
       : new Date().toISOString().split("T")[0],
+    status: isCheating ? "Cheating Detected" : "Completed",
+    cheatingAttempts:
+      typeof r.cheatingAttempts === "number" ? r.cheatingAttempts : 0,
+    finalViolationReason: r.finalViolationReason ?? undefined,
+    autoSubmitted: Boolean(r.autoSubmitted),
+    violations: Array.isArray(r.violations) ? r.violations : undefined,
     evaluations: (r.evaluations ?? []).map((e) => ({
       questionId: e.questionId,
       questionText: e.questionText,
@@ -1404,7 +1421,18 @@ export async function deleteTestPaperApi(id: string): Promise<void> {
 
 export async function submitTestAttemptApi(
   testPaperId: string,
-  payload: { answers: Record<string, number | null>; timeTakenSeconds: number }
+  payload: {
+    answers: Record<string, number | null>;
+    timeTakenSeconds: number;
+    security?: {
+      attemptSessionId?: string;
+      status: TestResult["status"];
+      cheatingAttempts: number;
+      finalViolationReason?: string;
+      autoSubmitted: boolean;
+      violations: NonNullable<TestResult["violations"]>;
+    };
+  }
 ): Promise<BackendTestResultResponse> {
   const sanitizedAnswers: Record<string, number> = {};
   for (const [qid, val] of Object.entries(payload.answers)) {
@@ -1419,6 +1447,7 @@ export async function submitTestAttemptApi(
       body: JSON.stringify({
         answers: sanitizedAnswers,
         timeTakenSeconds: payload.timeTakenSeconds,
+        ...(payload.security ? { security: payload.security } : {}),
       }),
     }
   );
