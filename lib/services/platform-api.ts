@@ -27,6 +27,9 @@ export interface CreateEnquiryPayload {
   targetCourse?: string;
   source?: string;
   notes?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  razorpaySignature?: string;
 }
 
 export interface BackendEnquiryResponse {
@@ -62,10 +65,11 @@ export interface RazorpayConfigResponse {
 }
 
 export interface RazorpayCreateOrderPayload {
-  amount: number; // in paise (minimum 100)
+  amount?: number; // in paise (minimum 100)
   currency?: string;
   receipt?: string;
   orderId?: string;
+  formType?: "ADMISSION_FORM" | "APPLICATION_FORM" | "PROFILING_FORM";
 }
 
 export interface RazorpayCreateOrderResponse {
@@ -226,6 +230,7 @@ export interface FormFeeConfig {
 export async function getFormFeesApi(): Promise<FormFeeConfig> {
   return apiV1Request<FormFeeConfig>("/api/v1/form-fees", {
     method: "GET",
+    skipAuth: true,
   });
 }
 
@@ -743,6 +748,22 @@ export function mapBackendOrderToFrontend(
   };
 }
 
+export interface CreateStudentProfilePayload {
+  userId: string;
+  fullName?: string;
+  email?: string;
+  phone?: string;
+}
+
+export async function createStudentProfileApi(
+  payload: CreateStudentProfilePayload
+): Promise<BackendStudentProfileResponse> {
+  return apiV1Request<BackendStudentProfileResponse>("/api/v1/students", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function getStudentProfileByUserIdApi(
   userId: string
 ): Promise<BackendStudentProfileResponse> {
@@ -844,6 +865,9 @@ export async function createStudentApplicationApi(payload: {
   studentId: string;
   applicationServiceId: string;
   examSession?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  razorpaySignature?: string;
 }): Promise<BackendStudentApplicationResponse> {
   return apiV1Request<BackendStudentApplicationResponse>("/api/v1/applications", {
     method: "POST",

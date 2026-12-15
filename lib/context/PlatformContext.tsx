@@ -34,6 +34,7 @@ import {
   EMPTY_TEST_CATEGORIES,
 } from "@/lib/data/platform-defaults";
 import { gradeTestSubmission } from "@/lib/services/backend-adapters";
+import { ApiClientError } from "@/lib/services/api-client";
 import {
   AUTH_CHANGED_EVENT,
   clearAuthSession,
@@ -54,6 +55,7 @@ import {
   createEnquiryApi,
   createOrderApi,
   createStudentApplicationApi,
+  createStudentProfileApi,
   deleteAcademicRecordApi,
   getAcademicRecordsApi,
   getAllOrdersApi,
@@ -182,6 +184,9 @@ interface PlatformContextValue {
     targetSegment: string;
     annualFeeBudget: string;
     notes: string;
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
+    razorpaySignature?: string;
   }) => Promise<string>;
   updateApplicationAdmin: (
     id: string,
@@ -211,6 +216,9 @@ interface PlatformContextValue {
     studentPhone?: string;
     email?: string;
     source?: string;
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
+    razorpaySignature?: string;
   }) => Promise<Inquiry>;
   refreshInquiries: () => Promise<void>;
   updateInquiryAdmin: (
@@ -623,13 +631,30 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const profile = await getStudentProfileByUserIdApi(user.id);
+        let profile: BackendStudentProfileResponse;
+        try {
+          profile = await getStudentProfileByUserIdApi(user.id);
+        } catch (profileErr) {
+          if (
+            profileErr instanceof ApiClientError &&
+            profileErr.status === 404
+          ) {
+            profile = await createStudentProfileApi({
+              userId: user.id,
+              fullName: user.fullName,
+              email: user.email,
+              phone: user.mobile,
+            });
+          } else {
+            throw profileErr;
+          }
+        }
         setBackendStudentProfile(profile);
         setStudentProfile((prev) => mapBackendProfileToFrontend(profile, prev));
 
         const [records, apps] = await Promise.all([
-          getAcademicRecordsApi(profile.id),
-          getApplicationsByStudentApi(profile.id),
+          getAcademicRecordsApi(profile.id).catch(() => []),
+          getApplicationsByStudentApi(profile.id).catch(() => []),
         ]);
         setAcademicRecords(records);
         if (apps.length > 0) {
@@ -842,12 +867,38 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       targetSegment,
       annualFeeBudget,
       notes,
+      razorpayOrderId,
+      razorpayPaymentId,
+      razorpaySignature,
     }) => {
-      if (applicationServiceId && backendStudentProfile?.id) {
+      let resolvedStudentId = backendStudentProfile?.id;
+      if (!resolvedStudentId && currentUser?.id && currentUser.role === "student") {
+        try {
+          const existing = await getStudentProfileByUserIdApi(currentUser.id);
+          resolvedStudentId = existing.id;
+          setBackendStudentProfile(existing);
+        } catch (err) {
+          if (err instanceof ApiClientError && err.status === 404) {
+            const createdProfile = await createStudentProfileApi({
+              userId: currentUser.id,
+              fullName: currentUser.fullName,
+              email: currentUser.email,
+              phone: currentUser.mobile,
+            });
+            resolvedStudentId = createdProfile.id;
+            setBackendStudentProfile(createdProfile);
+          }
+        }
+      }
+
+      if (applicationServiceId && resolvedStudentId) {
         const createdApp = await createStudentApplicationApi({
-          studentId: backendStudentProfile.id,
+          studentId: resolvedStudentId,
           applicationServiceId,
           examSession: examSession || targetExams[0] || undefined,
+          razorpayOrderId,
+          razorpayPaymentId,
+          razorpaySignature,
         });
         const svcName = applicationServices.find(
           (s) => s.id === applicationServiceId
@@ -1082,6 +1133,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       studentPhone,
       email,
       source,
+      razorpayOrderId,
+      razorpayPaymentId,
+      razorpaySignature,
     }) => {
       const resolvedName =
         studentName?.trim() || currentUser?.fullName || studentProfile.fullName;
@@ -1096,6 +1150,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         targetCourse: selectedCourse,
         source: source || "WEBSITE",
         notes: message,
+        razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature,
       });
 
       const mapped = mapBackendEnquiryToFrontend(created);

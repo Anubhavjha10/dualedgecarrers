@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -16,6 +16,13 @@ import {
 } from "lucide-react";
 import { BRAND } from "@/lib/site-data";
 import { usePlatform } from "@/lib/context/PlatformContext";
+import {
+  createRazorpayOrderApi,
+  getFormFeesApi,
+  getRazorpayKeyApi,
+  verifyRazorpayPaymentApi,
+} from "@/lib/services/platform-api";
+import { loadRazorpayCheckoutScript } from "@/lib/utils/razorpay";
 
 export interface AdmissionProfileData {
   // Section 1: Candidate & Guardian Particulars
@@ -228,7 +235,8 @@ export default function AdmissionProfilingForm({
   prefillData,
   onSubmitSuccess,
 }: AdmissionProfilingFormProps = {}) {
-  const { submitEnquiryToBackend } = usePlatform();
+  const { currentUser, submitEnquiryToBackend, refreshStudentOrders } =
+    usePlatform();
   const [formData, setFormData] = useState<AdmissionProfileData>(() => ({
     ...INITIAL_FORM_DATA,
     ...prefillData,
@@ -239,6 +247,24 @@ export default function AdmissionProfilingForm({
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitted, setSubmitted] = useState<boolean>(false);
   const [referenceNumber, setReferenceNumber] = useState<string>("");
+  const [profilingFee, setProfilingFee] = useState<number>(0);
+
+  useEffect(() => {
+    if (onSubmitSuccess) return;
+    let active = true;
+    getFormFeesApi()
+      .then((fees) => {
+        if (active && typeof fees?.profilingFormFee === "number") {
+          setProfilingFee(Math.max(0, fees.profilingFormFee));
+        }
+      })
+      .catch(() => {
+        // Fallback to ₹0 if form-fees endpoint is unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [onSubmitSuccess]);
 
   const updateField = <K extends keyof AdmissionProfileData>(
     field: K,
@@ -398,6 +424,102 @@ export default function AdmissionProfilingForm({
     window.scrollTo({ top: 220, behavior: "smooth" });
   };
 
+  const processProfilingPayment = async (
+    feeInRupees: number
+  ): Promise<{
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }> => {
+    const scriptLoaded = await loadRazorpayCheckoutScript();
+    const RazorpayCtor = window.Razorpay;
+    if (!scriptLoaded || !RazorpayCtor) {
+      throw new Error(
+        "Unable to load Razorpay Checkout SDK. Please check your internet connection."
+      );
+    }
+
+    const orderRes = await createRazorpayOrderApi({
+      formType: "PROFILING_FORM",
+      amount: Math.round(feeInRupees * 100),
+      currency: "INR",
+      receipt: `prof_${Date.now()}`,
+    });
+    const keyId = orderRes.key_id || (await getRazorpayKeyApi()).key_id;
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const rzp = new RazorpayCtor({
+        key: keyId,
+        amount: orderRes.amount,
+        currency: orderRes.currency,
+        name: "Dual Edge Careers",
+        description: "Student Admission Profiling Fee",
+        order_id: orderRes.order_id,
+        prefill: {
+          name: formData.studentName || currentUser?.fullName || undefined,
+          email: currentUser?.email || undefined,
+          contact: formData.studentWhatsApp || currentUser?.mobile || undefined,
+        },
+        theme: { color: "#0D5EF4" },
+        modal: {
+          ondismiss: () => {
+            if (!settled) {
+              settled = true;
+              reject(
+                new Error(
+                  "Payment was cancelled. Your form details are preserved — you can retry."
+                )
+              );
+            }
+          },
+        },
+        handler: async (paymentResponse) => {
+          try {
+            const verifyRes = await verifyRazorpayPaymentApi({
+              razorpay_order_id: paymentResponse.razorpay_order_id,
+              razorpay_payment_id: paymentResponse.razorpay_payment_id,
+              razorpay_signature: paymentResponse.razorpay_signature,
+            });
+            if (!verifyRes.verified) {
+              throw new Error(
+                verifyRes.message || "Payment signature verification failed."
+              );
+            }
+            settled = true;
+            resolve({
+              razorpayOrderId: paymentResponse.razorpay_order_id,
+              razorpayPaymentId: paymentResponse.razorpay_payment_id,
+              razorpaySignature: paymentResponse.razorpay_signature,
+            });
+          } catch (err) {
+            settled = true;
+            reject(
+              err instanceof Error
+                ? err
+                : new Error("Payment verification failed. Please try again.")
+            );
+          }
+        },
+      });
+
+      rzp.on("payment.failed", (resp) => {
+        if (!settled) {
+          settled = true;
+          reject(
+            new Error(
+              resp.error?.description ||
+                resp.error?.reason ||
+                "Payment failed in Razorpay checkout."
+            )
+          );
+        }
+      });
+
+      rzp.open();
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateStep(6)) {
@@ -413,6 +535,17 @@ export default function AdmissionProfilingForm({
           setReferenceNumber(ref);
         }
       } else {
+        let paymentDetails:
+          | {
+              razorpayOrderId: string;
+              razorpayPaymentId: string;
+              razorpaySignature: string;
+            }
+          | undefined;
+        if (profilingFee > 0) {
+          paymentDetails = await processProfilingPayment(profilingFee);
+        }
+
         const vertical: "Engineering" | "Medical" | "Technical" | "General" =
           formData.stream.toLowerCase().includes("medical")
             ? "Medical"
@@ -449,7 +582,11 @@ export default function AdmissionProfilingForm({
             .filter(Boolean)
             .join(" | "),
           source: "PUBLIC_ADMISSION_PROFILING",
+          ...paymentDetails,
         });
+        if (paymentDetails && currentUser?.id) {
+          await refreshStudentOrders().catch(() => {});
+        }
         setReferenceNumber(created.id);
       }
       setSubmitted(true);
@@ -1653,7 +1790,11 @@ export default function AdmissionProfilingForm({
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
-                  {submitting ? "Submitting Profile..." : "Submit Admission Profile"}
+                  {submitting
+                    ? "Submitting Profile..."
+                    : !onSubmitSuccess && profilingFee > 0
+                      ? `Pay ₹${profilingFee.toLocaleString("en-IN")} & Submit Admission Profile`
+                      : "Submit Admission Profile"}
                 </span>
               </button>
             </div>
