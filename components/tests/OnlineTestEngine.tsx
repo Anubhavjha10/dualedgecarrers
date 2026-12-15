@@ -58,7 +58,10 @@ export default function OnlineTestEngine({
   rawQuestions?: TestQuestion[];
   serverQuestions?: PublicTestQuestion[];
 }) {
-  const { submitTestAttempt } = usePlatform();
+  const { submitTestAttempt, currentUser, isTestUnlocked } = usePlatform();
+  const hasExamAccess =
+    Boolean(currentUser) &&
+    (currentUser?.role === "admin" || isTestUnlocked(testPaper));
 
   const publicQuestions = useMemo(
     () =>
@@ -493,6 +496,26 @@ export default function OnlineTestEngine({
             </div>
           </div>
         </main>
+      </div>
+    );
+  }
+
+  if (!hasExamAccess) {
+    return (
+      <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center p-6">
+        <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center max-w-md w-full shadow-sm space-y-4">
+          <AlertTriangle className="w-10 h-10 text-amber-600 mx-auto" />
+          <p className="text-base font-bold text-[#0B1C39]">
+            Authentication and enrollment verification are required to access this test.
+          </p>
+          <Link
+            href="/test-papers"
+            className="inline-flex items-center gap-2 bg-[#0D5EF4] text-white text-xs font-bold px-5 py-2.5 rounded-full"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Test Papers</span>
+          </Link>
+        </div>
       </div>
     );
   }

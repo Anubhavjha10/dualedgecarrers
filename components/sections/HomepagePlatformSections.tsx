@@ -16,6 +16,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { usePlatform } from "@/lib/context/PlatformContext";
+import { buildStudentPortalTestLoginUrl } from "@/lib/config/portal-links";
 import CourseCard from "@/components/courses/CourseCard";
 import TestPaperCard from "@/components/tests/TestPaperCard";
 import SectionHeading from "@/components/sections/SectionHeading";
@@ -86,7 +87,7 @@ const PLATFORM_STEPS = [
 ];
 
 export default function HomepagePlatformSections() {
-  const { courses, testPapers, websiteContent } = usePlatform();
+  const { courses, testPapers, websiteContent, currentUser } = usePlatform();
   const [courseTab, setCourseTab] = useState<"All" | CourseMainCategory>("All");
 
   const publishedCourses = courses.filter(
@@ -327,15 +328,24 @@ export default function HomepagePlatformSections() {
               <span>Explore Test Papers</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
-            {freeMockTests[0] && (
-              <Link
-                href={`/test-papers/${freeMockTests[0].slug}`}
-                className="inline-flex items-center gap-2 bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-sm font-bold px-7 py-3.5 rounded-full"
-              >
-                <PlayCircle className="w-4 h-4" />
-                <span>Start Free Mock Test</span>
-              </Link>
-            )}
+            {freeMockTests[0] &&
+              (!currentUser ? (
+                <a
+                  href={buildStudentPortalTestLoginUrl(freeMockTests[0])}
+                  className="inline-flex items-center gap-2 bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-sm font-bold px-7 py-3.5 rounded-full"
+                >
+                  <PlayCircle className="w-4 h-4" />
+                  <span>Start Free Mock Test</span>
+                </a>
+              ) : (
+                <Link
+                  href={`/test-papers/${freeMockTests[0].slug}?enroll=1`}
+                  className="inline-flex items-center gap-2 bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-sm font-bold px-7 py-3.5 rounded-full"
+                >
+                  <PlayCircle className="w-4 h-4" />
+                  <span>Start Free Mock Test</span>
+                </Link>
+              ))}
           </div>
         </div>
       </section>

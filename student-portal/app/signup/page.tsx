@@ -28,11 +28,25 @@ function SignupPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get("redirect") ?? "";
-  const safeRedirect =
+  const testIdParam = searchParams.get("testId") ?? "";
+  const { signupStudentWithBackend, testPapers } = usePlatform();
+  const matchedTestById = testIdParam
+    ? testPapers.find((t) => t.id === testIdParam || t.slug === testIdParam)
+    : undefined;
+  const rawSafeRedirect =
     redirectParam.startsWith("/") && !redirectParam.startsWith("//")
       ? redirectParam
-      : "/student/dashboard";
-  const { signupStudentWithBackend } = usePlatform();
+      : "";
+  const targetTestRedirect =
+    rawSafeRedirect ||
+    (matchedTestById
+      ? `/test-papers/${encodeURIComponent(matchedTestById.slug)}?enroll=1`
+      : "");
+  const safeRedirect = targetTestRedirect || "/student/dashboard";
+  const authQuery = new URLSearchParams();
+  if (targetTestRedirect) authQuery.set("redirect", targetTestRedirect);
+  if (testIdParam) authQuery.set("testId", testIdParam);
+  const authQueryString = authQuery.toString();
   const [submitting, setSubmitting] = useState(false);
 
   const [fullName, setFullName] = useState("");
@@ -398,11 +412,7 @@ function SignupPageInner() {
           <div className="pt-3 border-t border-slate-100 text-center text-xs sm:text-sm text-[#5C6B7F]">
             Already have an account?{" "}
             <Link
-              href={
-                redirectParam
-                  ? `/login?redirect=${encodeURIComponent(safeRedirect)}`
-                  : "/login"
-              }
+              href={authQueryString ? `/login?${authQueryString}` : "/login"}
               className="font-bold text-[#0D5EF4] hover:underline"
             >
               Sign In

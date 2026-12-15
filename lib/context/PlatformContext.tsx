@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type {
   AdmissionApplication,
   ApplicationStatus,
@@ -46,6 +46,7 @@ import {
   type UpsertStudentProfilePayload,
   addAcademicRecordApi,
   createEnquiryApi,
+  createOrderApi,
   createStudentApplicationApi,
   deleteAcademicRecordApi,
   getAcademicRecordsApi,
@@ -265,6 +266,12 @@ interface PlatformContextValue {
     id: string,
     title?: string
   ) => boolean;
+  isFreeTestEnrolled: (testId: string, title?: string) => boolean;
+  enrollInFreeTest: (testPaper: TestPaper) => Promise<{
+    enrolled: boolean;
+    alreadyEnrolled: boolean;
+    testId: string;
+  }>;
   isTestUnlocked: (testPaper: TestPaper) => boolean;
 
   // Cart, Checkout, Orders & Coupons
@@ -340,6 +347,39 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [cartHydrated, setCartHydrated] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [freeEnrollmentsByUser, setFreeEnrollmentsByUser] = useState<
+    Record<string, string[]>
+  >({});
+  const [freeEnrollmentsHydrated, setFreeEnrollmentsHydrated] = useState(false);
+  const pendingFreeEnrollmentsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("dualedge_free_test_enrollments_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, string[]>;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          setFreeEnrollmentsByUser(parsed);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    } finally {
+      setFreeEnrollmentsHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!freeEnrollmentsHydrated) return;
+    try {
+      window.localStorage.setItem(
+        "dualedge_free_test_enrollments_v1",
+        JSON.stringify(freeEnrollmentsByUser)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [freeEnrollmentsByUser, freeEnrollmentsHydrated]);
 
   // Hydrate & persist cart safely on client so login redirects preserve cart items
   useEffect(() => {
@@ -664,6 +704,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     setCurrentUser(null);
     setBackendStudentProfile(null);
     setAcademicRecords([]);
+    setOrders([]);
+    setResults([]);
   };
 
   const updateStudentProfile = (updates: Partial<StudentProfile>) => {
@@ -1380,8 +1422,177 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [currentUser?.id, studentProfile.userId, orders, testSeries, packages]
   );
 
+  const isFreeTestEnrolled = useCallback(
+    (testId: string, title?: string): boolean => {
+      if (!currentUser || currentUser.role !== "student") return false;
+      const uid = currentUser.id;
+      const normalizedTitle = title?.trim().toLowerCase();
+
+      const localEnrolled = (freeEnrollmentsByUser[uid] ?? []).includes(testId);
+      if (localEnrolled) return true;
+
+      const hasExistingAttempt = results.some(
+        (r) => r.studentId === uid && r.testPaperId === testId
+      );
+      if (hasExistingAttempt) return true;
+
+      return orders.some((ord) => {
+        if (
+          ord.studentId !== uid ||
+          ord.status === "Failed" ||
+          ord.status === "Refunded"
+        ) {
+          return false;
+        }
+        return ord.items.some(
+          (it) =>
+            it.itemType === "test_paper" &&
+            (it.id === testId ||
+              (Boolean(normalizedTitle) &&
+                !it.title.startsWith("Order #") &&
+                it.title.trim().toLowerCase() === normalizedTitle))
+        );
+      });
+    },
+    [currentUser, freeEnrollmentsByUser, results, orders]
+  );
+
+  const enrollInFreeTest: PlatformContextValue["enrollInFreeTest"] =
+    useCallback(
+      async (testPaper: TestPaper) => {
+        if (!currentUser || currentUser.role !== "student") {
+          throw new Error(
+            "Please sign in with a student account to enroll in this test."
+          );
+        }
+        if (!testPaper.isFree) {
+          throw new Error(
+            "Paid tests require verified payment at checkout before access."
+          );
+        }
+
+        const uid = currentUser.id;
+        const lockKey = `${uid}::${testPaper.id}`;
+
+        if (isFreeTestEnrolled(testPaper.id, testPaper.title)) {
+          return { enrolled: true, alreadyEnrolled: true, testId: testPaper.id };
+        }
+
+        if (pendingFreeEnrollmentsRef.current.has(lockKey)) {
+          return { enrolled: true, alreadyEnrolled: true, testId: testPaper.id };
+        }
+
+        pendingFreeEnrollmentsRef.current.add(lockKey);
+        try {
+          if (UUID_REGEX.test(uid)) {
+            await getCurrentUserApi();
+
+            try {
+              const serverOrders = await getUserOrdersApi(uid);
+              const mappedOrders = serverOrders.map((o) =>
+                mapBackendOrderToFrontend(o, currentUser.fullName)
+              );
+              setOrders(mappedOrders);
+
+              const normalizedTitle = testPaper.title.trim().toLowerCase();
+              const alreadyOnServer = mappedOrders.some(
+                (ord) =>
+                  ord.studentId === uid &&
+                  ord.status !== "Failed" &&
+                  ord.status !== "Refunded" &&
+                  ord.items.some(
+                    (it) =>
+                      it.itemType === "test_paper" &&
+                      (it.id === testPaper.id ||
+                        (!it.title.startsWith("Order #") &&
+                          it.title.trim().toLowerCase() === normalizedTitle))
+                  )
+              );
+
+              if (alreadyOnServer) {
+                setFreeEnrollmentsByUser((prev) => {
+                  const existing = prev[uid] ?? [];
+                  return existing.includes(testPaper.id)
+                    ? prev
+                    : { ...prev, [uid]: [...existing, testPaper.id] };
+                });
+                return {
+                  enrolled: true,
+                  alreadyEnrolled: true,
+                  testId: testPaper.id,
+                };
+              }
+
+              if (UUID_REGEX.test(testPaper.id)) {
+                try {
+                  const createdOrder = await createOrderApi({
+                    userId: uid,
+                    discountAmount: 0,
+                    items: [
+                      {
+                        itemType: "test_paper",
+                        itemId: testPaper.id,
+                        title: testPaper.title,
+                        price: 0,
+                      },
+                    ],
+                  });
+                  const mappedNew = mapBackendOrderToFrontend(
+                    createdOrder,
+                    currentUser.fullName
+                  );
+                  setOrders((prev) => [mappedNew, ...prev]);
+                } catch (err) {
+                  const msg =
+                    err instanceof Error ? err.message.toLowerCase() : "";
+                  if (
+                    msg.includes("401") ||
+                    msg.includes("403") ||
+                    msg.includes("unauthorized") ||
+                    msg.includes("session expired")
+                  ) {
+                    throw err;
+                  }
+                }
+              }
+            } catch (err) {
+              const msg =
+                err instanceof Error ? err.message.toLowerCase() : "";
+              if (
+                msg.includes("401") ||
+                msg.includes("403") ||
+                msg.includes("unauthorized") ||
+                msg.includes("session expired")
+              ) {
+                throw err;
+              }
+            }
+          }
+
+          setFreeEnrollmentsByUser((prev) => {
+            const existing = prev[uid] ?? [];
+            if (existing.includes(testPaper.id)) return prev;
+            return { ...prev, [uid]: [...existing, testPaper.id] };
+          });
+
+          return {
+            enrolled: true,
+            alreadyEnrolled: false,
+            testId: testPaper.id,
+          };
+        } finally {
+          pendingFreeEnrollmentsRef.current.delete(lockKey);
+        }
+      },
+      [currentUser, isFreeTestEnrolled]
+    );
+
   const isTestUnlocked = (testPaper: TestPaper): boolean => {
-    if (testPaper.isFree) return true;
+    if (!currentUser) return false;
+    if (currentUser.role === "admin") return true;
+    if (testPaper.isFree) {
+      return isFreeTestEnrolled(testPaper.id, testPaper.title);
+    }
     return isItemPurchased("test_paper", testPaper.id, testPaper.title);
   };
 
@@ -1645,6 +1856,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         results,
         submitTestAttempt,
         isItemPurchased,
+        isFreeTestEnrolled,
+        enrollInFreeTest,
         isTestUnlocked,
         cart,
         addToCart,

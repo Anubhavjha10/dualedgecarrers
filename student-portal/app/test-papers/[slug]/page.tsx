@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   FileQuestion,
   Loader2,
   Lock,
+  LogIn,
   Maximize2,
   PlayCircle,
   ShieldCheck,
@@ -20,17 +21,29 @@ import {
 } from "lucide-react";
 import OnlineTestEngine from "@/components/tests/OnlineTestEngine";
 import { usePlatform } from "@/lib/context/PlatformContext";
+import { buildLocalTestLoginUrl } from "@/lib/config/test-links";
 import {
   getTestPaperDetailApi,
   mapBackendPublicQuestionToFrontend,
 } from "@/lib/services/platform-api";
 import type { PublicTestQuestion, TestQuestion } from "@/lib/types/platform";
 
-export default function TestPaperDetailPage() {
+function TestPaperDetailPageInner() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
-  const { currentUser, testPapers, questions, isTestUnlocked, addToCart } =
-    usePlatform();
+  const searchParams = useSearchParams();
+  const enrollIntent = searchParams.get("enroll") === "1";
+
+  const {
+    currentUser,
+    authHydrated,
+    testPapers,
+    questions,
+    isTestUnlocked,
+    isFreeTestEnrolled,
+    enrollInFreeTest,
+    addToCart,
+  } = usePlatform();
   const [started, setStarted] = useState(false);
   const [loadingPaper, setLoadingPaper] = useState(false);
   const [serverQuestions, setServerQuestions] = useState<PublicTestQuestion[]>(
@@ -38,8 +51,106 @@ export default function TestPaperDetailPage() {
   );
   const [startError, setStartError] = useState("");
   const [acknowledged, setAcknowledged] = useState(true);
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollSuccessMsg, setEnrollSuccessMsg] = useState("");
+  const [enrollError, setEnrollError] = useState("");
+  const autoEnrollAttemptRef = useRef<string | null>(null);
 
   const testPaper = testPapers.find((t) => t.slug === params.slug);
+  const isAuthenticated = Boolean(currentUser);
+  const freeEnrolled =
+    Boolean(testPaper?.isFree) &&
+    Boolean(testPaper && isFreeTestEnrolled(testPaper.id, testPaper.title));
+
+  // Enforce mandatory Student Portal login before accessing any free/demo test URL
+  useEffect(() => {
+    if (!authHydrated || isAuthenticated || !testPaper || !testPaper.isFree) {
+      return;
+    }
+    router.replace(buildLocalTestLoginUrl(testPaper));
+  }, [authHydrated, isAuthenticated, testPaper, router]);
+
+  // Automatic deduplicated enrollment after authenticated return with ?enroll=1
+  useEffect(() => {
+    if (
+      !authHydrated ||
+      !currentUser ||
+      currentUser.role !== "student" ||
+      !testPaper ||
+      !testPaper.isFree ||
+      !enrollIntent ||
+      freeEnrolled
+    ) {
+      return;
+    }
+
+    const attemptKey = `${currentUser.id}::${testPaper.id}`;
+    if (autoEnrollAttemptRef.current === attemptKey) return;
+    autoEnrollAttemptRef.current = attemptKey;
+
+    setEnrolling(true);
+    setEnrollError("");
+    void enrollInFreeTest(testPaper)
+      .then((res) => {
+        if (res.enrolled) {
+          setEnrollSuccessMsg("You have successfully enrolled in this test.");
+        }
+      })
+      .catch((err) => {
+        setEnrollError(
+          err instanceof Error
+            ? err.message
+            : "Unable to complete test enrollment right now."
+        );
+      })
+      .finally(() => {
+        setEnrolling(false);
+      });
+  }, [
+    authHydrated,
+    currentUser,
+    testPaper,
+    enrollIntent,
+    freeEnrolled,
+    enrollInFreeTest,
+  ]);
+
+  const handleManualFreeEnroll = useCallback(async () => {
+    if (!testPaper || !testPaper.isFree || enrolling) return;
+    if (!currentUser) {
+      router.push(buildLocalTestLoginUrl(testPaper));
+      return;
+    }
+    setEnrolling(true);
+    setEnrollError("");
+    try {
+      const res = await enrollInFreeTest(testPaper);
+      if (res.enrolled) {
+        setEnrollSuccessMsg("You have successfully enrolled in this test.");
+      }
+    } catch (err) {
+      setEnrollError(
+        err instanceof Error
+          ? err.message
+          : "Unable to enroll in this test right now."
+      );
+    } finally {
+      setEnrolling(false);
+    }
+  }, [testPaper, enrolling, currentUser, router, enrollInFreeTest]);
+
+  if (!authHydrated) {
+    return (
+      <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center p-6">
+        <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center max-w-md w-full shadow-sm space-y-3">
+          <Loader2 className="w-8 h-8 text-[#0D5EF4] animate-spin mx-auto" />
+          <p className="text-sm font-bold text-[#0B1C39]">
+            Verifying student authentication &amp; enrollment...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (!testPaper) {
     return (
@@ -88,8 +199,35 @@ export default function TestPaperDetailPage() {
     );
   }
 
+  if (testPaper.isFree && !currentUser) {
+    return (
+      <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center p-6">
+        <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-10 text-center max-w-md w-full shadow-sm space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-[#0B1C39]">
+            Student Login Required
+          </h2>
+          <p className="text-xs sm:text-sm text-[#5C6B7F]">
+            Please sign in on the DualEdge Student Portal to enroll in{" "}
+            <strong>{testPaper.title}</strong> and unlock access.
+          </p>
+          <Link
+            href={buildLocalTestLoginUrl(testPaper)}
+            className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>Continue to Student Login</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const unlocked =
-    isTestUnlocked(testPaper) || currentUser?.role === "admin";
+    Boolean(currentUser) &&
+    (currentUser?.role === "admin" || isTestUnlocked(testPaper));
   const paperQuestions = testPaper.questionIds
     .map((qid) => questions.find((q) => q.id === qid))
     .filter((q): q is TestQuestion => Boolean(q));
@@ -108,6 +246,20 @@ export default function TestPaperDetailPage() {
 
   const handleStartTest = async () => {
     if (!testPaper || loadingPaper) return;
+    if (!currentUser) {
+      if (testPaper.isFree) {
+        router.push(buildLocalTestLoginUrl(testPaper));
+      }
+      return;
+    }
+    if (currentUser.role !== "admin" && !isTestUnlocked(testPaper)) {
+      setStartError(
+        testPaper.isFree
+          ? "Please complete enrollment before starting this free test."
+          : "Please purchase and verify payment before starting this test."
+      );
+      return;
+    }
     setStartError("");
     const uuidRegex =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -305,41 +457,116 @@ export default function TestPaperDetailPage() {
             </div>
           )}
 
-          {/* Start / Purchase Footer */}
-          {unlocked ? (
-            <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <label className="inline-flex items-start gap-2.5 text-xs sm:text-sm text-[#5C6B7F] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={acknowledged}
-                  onChange={(e) => setAcknowledged(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-[#0D5EF4]"
-                />
-                <span>
-                  I have read the instructions and am ready to begin the timed
-                  online test.
-                </span>
-              </label>
-
-              <button
-                type="button"
-                disabled={!acknowledged || loadingPaper}
-                onClick={() => void handleStartTest()}
-                className="inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-55 text-white text-sm font-bold px-7 py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all shrink-0"
+          {/* Start / Enrollment / Purchase Footer */}
+          {testPaper.isFree && !currentUser ? (
+            <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Lock className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-sm font-bold text-[#0B1C39]">
+                    Student Login Required to Access Free Test
+                  </h4>
+                  <p className="text-xs text-[#5C6B7F] mt-0.5">
+                    Sign in or create a free student account on the DualEdge
+                    Student Portal to enroll and start this test.
+                  </p>
+                </div>
+              </div>
+              <Link
+                href={buildLocalTestLoginUrl(testPaper)}
+                className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full shrink-0 transition-colors"
               >
-                {loadingPaper ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Loading Questions...</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="w-4 h-4" />
-                    <span>Start Fullscreen Exam</span>
-                    <PlayCircle className="w-4 h-4" />
-                  </>
-                )}
-              </button>
+                <LogIn className="w-4 h-4" />
+                <span>Login to Enroll &amp; Start</span>
+              </Link>
+            </div>
+          ) : unlocked ? (
+            <div className="space-y-4">
+              {testPaper.isFree && enrollSuccessMsg && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm font-bold text-emerald-800">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{enrollSuccessMsg}</span>
+                </div>
+              )}
+
+              <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <label className="inline-flex items-start gap-2.5 text-xs sm:text-sm text-[#5C6B7F] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    onChange={(e) => setAcknowledged(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#0D5EF4]"
+                  />
+                  <span>
+                    I have read the instructions and am ready to begin the timed
+                    online test.
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  disabled={!acknowledged || loadingPaper}
+                  onClick={() => void handleStartTest()}
+                  className="inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-55 text-white text-sm font-bold px-7 py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all shrink-0"
+                >
+                  {loadingPaper ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Loading Questions...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="w-4 h-4" />
+                      <span>Start Test</span>
+                      <PlayCircle className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          ) : testPaper.isFree ? (
+            <div className="space-y-3">
+              {enrollError && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm font-semibold text-rose-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{enrollError}</span>
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="text-sm font-bold text-[#0B1C39]">
+                      {enrolling
+                        ? "Enrolling in Free Test..."
+                        : "Enrollment Required Before Starting"}
+                    </h4>
+                    <p className="text-xs text-[#5C6B7F] mt-0.5">
+                      Confirm your free enrollment once to link this test paper to
+                      your student account and unlock the Start Test button.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={enrolling}
+                  onClick={() => void handleManualFreeEnroll()}
+                  className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-60 text-white text-sm font-bold px-6 py-3 rounded-full shrink-0 transition-colors"
+                >
+                  {enrolling ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Enrolling...</span>
+                    </>
+                  ) : (
+                    <>
+                      <PlayCircle className="w-4 h-4" />
+                      <span>Enroll in Free Test</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           ) : (
             <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -368,5 +595,19 @@ export default function TestPaperDetailPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function TestPaperDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center p-6 text-sm font-semibold text-[#5C6B7F]">
+          Loading test paper...
+        </div>
+      }
+    >
+      <TestPaperDetailPageInner />
+    </Suspense>
   );
 }

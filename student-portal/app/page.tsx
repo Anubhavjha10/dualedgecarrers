@@ -14,10 +14,18 @@ export default function StudentPortalEntryPage() {
 
   useEffect(() => {
     if (!authHydrated) return;
+    const search =
+      typeof window !== "undefined" ? window.location.search : "";
     if (currentUser?.role === "student") {
+      const params = new URLSearchParams(search);
+      const redir = params.get("redirect") ?? "";
+      if (redir.startsWith("/") && !redir.startsWith("//")) {
+        router.replace(redir);
+        return;
+      }
       router.replace("/student/dashboard");
     } else if (!currentUser) {
-      router.replace("/login");
+      router.replace(`/login${search}`);
     }
   }, [authHydrated, currentUser, router]);
 

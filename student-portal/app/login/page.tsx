@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -22,12 +22,32 @@ function LoginPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get("redirect") ?? "";
-  const safeRedirect =
+  const testIdParam = searchParams.get("testId") ?? "";
+  const { loginWithBackend, testPapers, currentUser, authHydrated } =
+    usePlatform();
+  const matchedTestById = testIdParam
+    ? testPapers.find((t) => t.id === testIdParam || t.slug === testIdParam)
+    : undefined;
+  const rawSafeRedirect =
     redirectParam.startsWith("/") && !redirectParam.startsWith("//")
       ? redirectParam
       : "";
-  const { loginWithBackend } = usePlatform();
+  const safeRedirect =
+    rawSafeRedirect ||
+    (matchedTestById
+      ? `/test-papers/${encodeURIComponent(matchedTestById.slug)}?enroll=1`
+      : "");
+  const authQuery = new URLSearchParams();
+  if (safeRedirect) authQuery.set("redirect", safeRedirect);
+  if (testIdParam) authQuery.set("testId", testIdParam);
+  const authQueryString = authQuery.toString();
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (authHydrated && currentUser?.role === "student" && safeRedirect) {
+      router.replace(safeRedirect);
+    }
+  }, [authHydrated, currentUser, safeRedirect, router]);
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -276,11 +296,7 @@ function LoginPageInner() {
           <div className="pt-4 border-t border-slate-100 text-center text-xs sm:text-sm text-[#5C6B7F]">
             New to DualEdge Careers?{" "}
             <Link
-              href={
-                safeRedirect
-                  ? `/signup?redirect=${encodeURIComponent(safeRedirect)}`
-                  : "/signup"
-              }
+              href={authQueryString ? `/signup?${authQueryString}` : "/signup"}
               className="font-bold text-[#0D5EF4] hover:underline"
             >
               Create Student Account

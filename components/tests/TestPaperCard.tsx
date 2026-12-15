@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { TestPaper } from "@/lib/types/platform";
 import { usePlatform } from "@/lib/context/PlatformContext";
+import { buildStudentPortalTestLoginUrl } from "@/lib/config/portal-links";
 
 export default function TestPaperCard({ test }: { test: TestPaper }) {
   const router = useRouter();
@@ -153,16 +154,37 @@ export default function TestPaperCard({ test }: { test: TestPaper }) {
 
       {/* Card Footer CTA */}
       <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-slate-100 flex items-center gap-2.5 bg-[#FCFDFF]">
-        {unlocked ? (
+        {test.isFree ? (
+          !currentUser ? (
+            <a
+              href={buildStudentPortalTestLoginUrl(test)}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold py-2.5 px-4 rounded-xl shadow-xs transition-colors"
+            >
+              <PlayCircle className="w-4 h-4" />
+              <span>Start Free Test</span>
+            </a>
+          ) : (
+            <Link
+              href={
+                unlocked
+                  ? `/test-papers/${test.slug}`
+                  : `/test-papers/${test.slug}?enroll=1`
+              }
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold py-2.5 px-4 rounded-xl shadow-xs transition-colors"
+            >
+              <PlayCircle className="w-4 h-4" />
+              <span>{unlocked ? "Start Free Test" : "Enroll & Start Free Test"}</span>
+              {unlocked && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />}
+            </Link>
+          )
+        ) : unlocked ? (
           <Link
             href={`/test-papers/${test.slug}`}
             className="w-full inline-flex items-center justify-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold py-2.5 px-4 rounded-xl shadow-xs transition-colors"
           >
             <PlayCircle className="w-4 h-4" />
-            <span>{test.isFree ? "Start Free Test" : "Attempt Test"}</span>
-            {!test.isFree && (
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-            )}
+            <span>Attempt Test</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
           </Link>
         ) : (
           <>
