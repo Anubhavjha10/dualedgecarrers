@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
 import EmptyState from "@/components/ui/EmptyState";
+import MathText from "@/components/ui/MathText";
 import QuestionEditorCard from "@/components/admin/QuestionEditorCard";
 import CsvImportPanel from "@/components/admin/CsvImportPanel";
 import { usePlatform } from "@/lib/context/PlatformContext";
@@ -606,7 +607,7 @@ export default function AdminSubjectQuestionsPage() {
                           </span>
                         </div>
                         <p className="text-xs sm:text-sm font-semibold text-[#0B1C39] line-clamp-2">
-                          {q.questionText}
+                          <MathText text={q.questionText} />
                         </p>
                       </div>
                       <span
@@ -734,7 +735,7 @@ export default function AdminSubjectQuestionsPage() {
                   </div>
 
                   <p className="text-sm font-bold text-[#0B1C39] leading-relaxed">
-                    {q.questionText}
+                    <MathText text={q.questionText} />
                   </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -743,7 +744,7 @@ export default function AdminSubjectQuestionsPage() {
                       return (
                         <div
                           key={optIdx}
-                          className={`rounded-xl border px-3 py-2 text-xs flex items-center gap-2 ${
+                          className={`rounded-xl border px-3 py-2 text-xs flex items-start gap-2 ${
                             isCorrect
                               ? "bg-emerald-50 border-emerald-300 text-emerald-900 font-bold"
                               : "bg-[#FAFCFF] border-slate-200 text-[#5C6B7F]"
@@ -758,7 +759,9 @@ export default function AdminSubjectQuestionsPage() {
                           >
                             {String.fromCharCode(65 + optIdx)}
                           </span>
-                          <span className="truncate">{opt}</span>
+                          <span className="min-w-0 flex-1">
+                            <MathText text={opt} />
+                          </span>
                         </div>
                       );
                     })}
@@ -767,7 +770,7 @@ export default function AdminSubjectQuestionsPage() {
                   {q.explanation && (
                     <p className="text-xs text-[#5C6B7F] bg-[#F3F6FA] rounded-xl px-3.5 py-2">
                       <strong className="text-[#0B1C39]">Explanation:</strong>{" "}
-                      {q.explanation}
+                      <MathText text={q.explanation} />
                     </p>
                   )}
                 </div>

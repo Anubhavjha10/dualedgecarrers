@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 import { PlatformProvider } from "@/lib/context/PlatformContext";
 import SiteShell from "@/components/layout/SiteShell";

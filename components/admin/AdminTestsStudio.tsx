@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
 import EmptyState from "@/components/ui/EmptyState";
+import MathText from "@/components/ui/MathText";
 import QuestionEditorCard from "@/components/admin/QuestionEditorCard";
 import CsvImportPanel from "@/components/admin/CsvImportPanel";
 import { usePlatform } from "@/lib/context/PlatformContext";
@@ -775,20 +776,25 @@ export default function AdminTestsStudio({
                     </div>
 
                     <p className="text-sm font-bold text-[#0B1C39]">
-                      {q.questionText}
+                      <MathText text={q.questionText} />
                     </p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
                       {q.options.map((opt, optIdx) => (
                         <div
                           key={optIdx}
-                          className={`px-3 py-2 rounded-lg border ${
+                          className={`px-3 py-2 rounded-lg border flex items-start gap-1.5 ${
                             optIdx === q.correctOptionIndex
                               ? "bg-emerald-50 border-emerald-300 font-bold text-emerald-900"
                               : "bg-[#FAFCFF] border-slate-200 text-[#5C6B7F]"
                           }`}
                         >
-                          ({String.fromCharCode(65 + optIdx)}) {opt}
+                          <span className="shrink-0">
+                            ({String.fromCharCode(65 + optIdx)})
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <MathText text={opt} />
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -796,7 +802,7 @@ export default function AdminTestsStudio({
                     {q.explanation && (
                       <p className="text-xs text-[#5C6B7F]">
                         <strong className="text-[#0B1C39]">Explanation:</strong>{" "}
-                        {q.explanation}
+                        <MathText text={q.explanation} />
                       </p>
                     )}
                   </div>

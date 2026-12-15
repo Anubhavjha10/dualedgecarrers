@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import type { TestQuestion } from "@/lib/types/platform";
+import MathText from "@/components/ui/MathText";
 import {
   downloadSampleQuestionCsv,
   parseQuestionCsv,
@@ -182,8 +183,8 @@ export default function CsvImportPanel({
                       <td className="py-2 px-3 font-semibold text-[#0D5EF4] whitespace-nowrap">
                         {q.subject}
                       </td>
-                      <td className="py-2 px-3 text-[#0B1C39] truncate max-w-xs">
-                        {q.questionText}
+                      <td className="py-2 px-3 text-[#0B1C39] max-w-xs">
+                        <MathText text={q.questionText} />
                       </td>
                       <td className="py-2 px-3 font-bold">
                         {String.fromCharCode(65 + q.correctOptionIndex)}

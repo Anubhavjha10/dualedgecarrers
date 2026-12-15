@@ -6,6 +6,7 @@ import { Award, CheckCircle2, Eye, Printer, X } from "lucide-react";
 import StudentShell from "@/components/student/StudentShell";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { TestResult } from "@/lib/types/platform";
+import MathText from "@/components/ui/MathText";
 
 function formatDuration(sec: number) {
   const m = Math.floor(sec / 60);
@@ -216,15 +217,24 @@ export default function StudentResultsPage() {
                       </span>
                     </div>
                     <p className="font-semibold text-[#0B1C39]">
-                      {ev.questionText}
+                      <MathText text={ev.questionText} />
                     </p>
+                    {ev.selectedIndex !== null && !ev.isCorrect && (
+                      <p className="text-xs text-rose-700">
+                        <strong>Your Answer:</strong>{" "}
+                        <MathText text={ev.options[ev.selectedIndex] ?? ""} />
+                      </p>
+                    )}
                     <p className="text-xs text-emerald-800">
                       <strong>Correct Answer:</strong>{" "}
-                      {ev.options[ev.correctIndex]}
+                      <MathText text={ev.options[ev.correctIndex] ?? ""} />
                     </p>
-                    <p className="text-xs text-[#5C6B7F]">
-                      <strong>Explanation:</strong> {ev.explanation}
-                    </p>
+                    {ev.explanation && (
+                      <p className="text-xs text-[#5C6B7F]">
+                        <strong>Explanation:</strong>{" "}
+                        <MathText text={ev.explanation} />
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>
