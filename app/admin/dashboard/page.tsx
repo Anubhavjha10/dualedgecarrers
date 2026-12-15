@@ -86,12 +86,11 @@ export default function AdminDashboardPage() {
   // Stream distribution computed directly from live courses/inquiries
   const engCourses = courses.filter((c) => c.category === "Engineering").length;
   const medCourses = courses.filter((c) => c.category === "Medical").length;
-  const techCourses = courses.filter((c) => c.category === "Technical").length;
   const totalCourseCount = Math.max(1, courses.length);
 
   const engInq = inquiries.filter((i) => i.applicationType === "Engineering").length;
   const medInq = inquiries.filter((i) => i.applicationType === "Medical").length;
-  const techInq = inquiries.filter((i) => i.applicationType === "Technical").length;
+  const genInq = inquiries.filter((i) => i.applicationType === "General").length;
   const totalInqCount = Math.max(1, inquiries.length);
 
   return (
@@ -143,7 +142,7 @@ export default function AdminDashboardPage() {
                 {students.length} Total
               </span>
             </div>
-            {(["Engineering", "Medical", "Both", "Technical Certifications"] as const).map(
+            {(["Engineering", "Medical", "Both"] as const).map(
               (stream) => {
                 const count = students.filter(
                   (s) => s.interestedStream === stream
@@ -182,7 +181,7 @@ export default function AdminDashboardPage() {
             {[
               { label: "Engineering Admissions", count: engInq, color: "#0D5EF4" },
               { label: "Medical Admissions", count: medInq, color: "#0891B2" },
-              { label: "Technical Certifications", count: techInq, color: "#1E3A8A" },
+              { label: "General Counseling", count: genInq, color: "#1E3A8A" },
             ].map((row) => {
               const pct = Math.round((row.count / totalInqCount) * 100);
               return (
@@ -267,7 +266,6 @@ export default function AdminDashboardPage() {
             {[
               { label: "Engineering", count: engCourses, color: "#0D5EF4" },
               { label: "Medical", count: medCourses, color: "#0891B2" },
-              { label: "Technical", count: techCourses, color: "#6366F1" },
             ].map((row) => {
               const pct = Math.round((row.count / totalCourseCount) * 100);
               return (

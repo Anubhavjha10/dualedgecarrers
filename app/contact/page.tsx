@@ -11,7 +11,7 @@ import ScrollReveal from "@/components/motion/ScrollReveal";
 export const metadata: Metadata = {
   title: "Contact Us",
   description:
-    "Connect with DualEdge Careers for Engineering Admissions, Medical Admissions, and Technical Certifications via our helplines 82871 14669 and 9891985714.",
+    "Connect with DualEdge Careers for Engineering Admissions, Medical Admissions, and Counseling Guidance via our helplines 82871 14669 and 9891985714.",
 };
 
 export default function ContactPage() {
@@ -20,7 +20,7 @@ export default function ContactPage() {
       <PageBanner
         title="Contact Us"
         breadcrumbLabel="Contact Us"
-        subtitle="Connect directly with our education consultancy helplines for Engineering, Medical, and Pre-College Technical Guidance."
+        subtitle="Connect directly with our education consultancy helplines for Engineering, Medical, and Admission Counseling Guidance."
       />
 
       {/* Main Contact Section replicating Contact.jpeg layout */}
@@ -151,8 +151,8 @@ export default function ContactPage() {
               </h2>
               <p className="mt-2 mb-6 text-sm text-[#5C6B7F] leading-relaxed">
                 Select your area of interest — Engineering Admissions, Medical
-                Admissions, or Technical Certifications — or message us directly
-                on WhatsApp.
+                Admissions, or General Counseling — or message us directly on
+                WhatsApp.
               </p>
 
               <Suspense

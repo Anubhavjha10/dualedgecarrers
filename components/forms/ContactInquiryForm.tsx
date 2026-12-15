@@ -9,7 +9,6 @@ import { usePlatform } from "@/lib/context/PlatformContext";
 const INQUIRY_TYPES = [
   { id: "engineering", label: "Engineering Admissions Inquiry", vertical: "Engineering" as const },
   { id: "medical", label: "Medical Admissions Inquiry", vertical: "Medical" as const },
-  { id: "certifications", label: "Technical Certification Inquiry", vertical: "Technical" as const },
   { id: "general", label: "General Admission Guidance", vertical: "General" as const },
 ] as const;
 
@@ -32,7 +31,6 @@ export default function ContactInquiryForm() {
     if (
       param === "engineering" ||
       param === "medical" ||
-      param === "certifications" ||
       param === "general"
     ) {
       setInquiryType(param);
@@ -198,7 +196,7 @@ export default function ContactInquiryForm() {
         rows={4}
         value={message}
         onChange={(e) => setMessage(e.target.value)}
-        placeholder="Tell us about target entrance exams (JEE, NEET-UG, BITSAT, State CETs) or pre-college certification goals..."
+        placeholder="Tell us about target entrance exams (JEE, NEET-UG, BITSAT, State CETs) or admission counseling goals..."
         className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-4 py-3.5 text-sm text-[#0B1C39] placeholder:text-slate-400 focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
       />
 

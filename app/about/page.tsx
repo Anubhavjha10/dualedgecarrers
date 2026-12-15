@@ -27,7 +27,7 @@ import {
 export const metadata: Metadata = {
   title: "About Us",
   description:
-    "Learn about DualEdge Careers — our mission, vision, motive, approach to student guidance, and our Engineering, Medical, and Technical Education verticals.",
+    "Learn about DualEdge Careers — our mission, vision, motive, approach to student guidance, and our Engineering and Medical Admission verticals.",
 };
 
 const WHY_CHOOSE = [
@@ -54,10 +54,10 @@ const WHY_CHOOSE = [
   },
   {
     number: "04",
-    title: "Pre-College Skill Edge",
+    title: "College & Branch Mapping",
     description:
-      "Transitioning seamlessly from school exams to university readiness with Python, AI, Java, MATLAB, and VLSI.",
-    icon: Code2,
+      "Data-backed preference ordering and direct admission guidance tailored to rank, category, and budget.",
+    icon: Compass,
   },
 ];
 
@@ -89,15 +89,16 @@ const VERTICALS = [
     ],
   },
   {
-    title: "Technical Education",
-    subtitle: "Python AI • Core Java • MATLAB • Superlog • GenAI",
+    title: "Entrance Form Desk & Counseling",
+    subtitle: "JoSAA • CSAB • JAC Delhi • MCC • State Portals",
     description:
-      "Pre-college technical certification programs designed to build practical programming, numerical modeling, and hardware verification foundations.",
-    icon: Code2,
+      "Error-free entrance application filing, document verification, and round-by-round counseling execution so no eligible opportunity is missed.",
+    href: "/admission-profiling",
+    icon: FileCheck2,
     highlights: [
-      "5 Industry-Oriented Pre-College Tracks",
-      "Hands-On Foundations Before Semester 1",
-      "Aligned with CSE, AI/ML, ECE & Core Branches",
+      "Document & Photo Specification Validation",
+      "Freeze, Float, Slide & Spot Round Strategy",
+      "Deadline & Correction Window Protection",
     ],
   },
 ];
@@ -201,9 +202,8 @@ export default function AboutPage() {
               <p className="mt-4 text-sm sm:text-base text-[#5C6B7F] leading-relaxed">
                 DualEdge Careers is an education consultancy dedicated to helping
                 engineering and medical aspirants navigate entrance examinations,
-                application deadlines, counseling procedures, college selection,
-                and pre-college technical skill development with structure and
-                transparency.
+                application deadlines, counseling procedures, and college selection
+                with structure and transparency.
               </p>
 
               <div className="mt-7 space-y-5">
@@ -217,8 +217,7 @@ export default function AboutPage() {
                     </h3>
                     <p className="mt-1 text-sm text-[#5C6B7F] leading-relaxed">
                       Simplify complex multi-exam admission workflows and pair
-                      counseling clarity with practical pre-college technical
-                      skill building.
+                      counseling clarity with disciplined application execution.
                     </p>
                   </div>
                 </div>
@@ -281,10 +280,10 @@ export default function AboutPage() {
       <section className="py-16 md:py-20 bg-[#FAFCFF] border-t border-slate-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <SectionHeading
-            eyebrow="Three Specialized Verticals"
-            title="Engineering, Medical & Technical Education"
-            highlight="Technical Education"
-            description="Our approach begins with individualized student profiling, followed by disciplined form execution, strategic counseling, and pre-college skill readiness."
+            eyebrow="Specialized Guidance Verticals"
+            title="Engineering, Medical & Counseling Execution"
+            highlight="Counseling Execution"
+            description="Our approach begins with individualized student profiling, followed by disciplined form execution and strategic counseling."
           />
 
           <StaggerContainer className="mt-12 grid grid-cols-1 lg:grid-cols-3 gap-7">

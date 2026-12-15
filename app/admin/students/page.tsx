@@ -60,9 +60,6 @@ export default function AdminStudentsPage() {
             <option value="Engineering">Engineering</option>
             <option value="Medical">Medical</option>
             <option value="Both">Both</option>
-            <option value="Technical Certifications">
-              Technical Certifications
-            </option>
           </select>
         </div>
 

@@ -20,7 +20,6 @@ const TABS: Array<"All" | CourseMainCategory> = [
   "All",
   "Engineering",
   "Medical",
-  "Technical",
 ];
 
 export default function CoursesPage() {
@@ -70,7 +69,7 @@ export default function CoursesPage() {
       <PageBanner
         title="Courses & Programs"
         breadcrumbLabel="Courses"
-        subtitle="Structured preparation programs, concept-building modules, and career tracks across Engineering, Medical, and Technical Certifications."
+        subtitle="Structured preparation programs, concept-building modules, and career tracks across Engineering and Medical pathways."
       />
 
       {/* Course Experience Highlights */}
@@ -209,7 +208,7 @@ export default function CoursesPage() {
               }
               description={
                 publishedCourses.length === 0
-                  ? "Courses for Engineering, Medical, and Technical Certifications will appear here once published."
+                  ? "Courses for Engineering and Medical pathways will appear here once published."
                   : "Try switching categories or clearing your search query."
               }
             />

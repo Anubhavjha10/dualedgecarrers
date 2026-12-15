@@ -82,13 +82,12 @@ export default function AdminCourseCategoriesPage() {
 
   const totalCount =
     courseSubCategories.Engineering.length +
-    courseSubCategories.Medical.length +
-    courseSubCategories.Technical.length;
+    courseSubCategories.Medical.length;
 
   return (
     <AdminShell
       title="Course Categories"
-      subtitle="Add, organize, and remove Engineering, Medical, and Technical sub-categories across courses and tests."
+      subtitle="Add, organize, and remove Engineering and Medical sub-categories across courses and tests."
     >
       <div className="space-y-6">
         {/* Top Bar + Quick Link */}
@@ -124,7 +123,6 @@ export default function AdminCourseCategoriesPage() {
             >
               <option value="Engineering">Engineering</option>
               <option value="Medical">Medical</option>
-              <option value="Technical">Technical</option>
             </select>
           </div>
           <div className="flex-1">
@@ -178,11 +176,11 @@ export default function AdminCourseCategoriesPage() {
           <EmptyState
             icon={FolderTree}
             title="No course sub-categories created yet"
-            description="Add your first Engineering, Medical, or Technical sub-category above to organize courses and test papers."
+            description="Add your first Engineering or Medical sub-category above to organize courses and test papers."
           />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {(["Engineering", "Medical", "Technical"] as const).map((cat) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {(["Engineering", "Medical"] as const).map((cat) => (
               <div
                 key={cat}
                 className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col"
