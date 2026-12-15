@@ -218,6 +218,26 @@ export async function createRazorpayOrderApi(
   });
 }
 
+export interface FormFeeConfig {
+  admissionFormFee: number;
+  profilingFormFee: number;
+}
+
+export async function getFormFeesApi(): Promise<FormFeeConfig> {
+  return apiV1Request<FormFeeConfig>("/api/v1/form-fees", {
+    method: "GET",
+  });
+}
+
+export async function updateFormFeesApi(
+  payload: FormFeeConfig
+): Promise<FormFeeConfig> {
+  return apiV1Request<FormFeeConfig>("/api/v1/admin/form-fees", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function verifyRazorpayPaymentApi(
   payload: RazorpayVerifyPaymentPayload
 ): Promise<RazorpayVerifyPaymentResponse> {
