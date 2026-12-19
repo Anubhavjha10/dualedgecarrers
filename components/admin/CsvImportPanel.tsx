@@ -119,7 +119,7 @@ export default function CsvImportPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FAFCFF] border border-slate-200 px-4 py-3 text-xs">
         <code className="text-[#5C6B7F] break-all">
-          Subject,Topic,Difficulty,Question,OptA,OptB,OptC,OptD,CorrectIdx(0-3),Explanation,Marks,NegMarks
+          Subject,Topic,Difficulty,Question,OptA,OptB,OptC,OptD,CorrectIdx(0-3),Explanation,ImageURL,Marks,NegMarks
         </code>
         <label className="inline-flex items-center gap-1.5 bg-white border border-slate-200 hover:border-[#0D5EF4] text-[#0B1C39] font-bold px-3.5 py-1.5 rounded-full cursor-pointer shrink-0">
           <Upload className="w-3.5 h-3.5 text-[#0D5EF4]" />
@@ -183,8 +183,21 @@ export default function CsvImportPanel({
                       <td className="py-2 px-3 font-semibold text-[#0D5EF4] whitespace-nowrap">
                         {q.subject}
                       </td>
-                      <td className="py-2 px-3 text-[#0B1C39] max-w-xs">
+                      <td className="py-2 px-3 text-[#0B1C39] max-w-xs space-y-1.5">
                         <MathText text={q.questionText} />
+                        {q.questionImage && (
+                          <div className="flex items-center gap-2">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={q.questionImage}
+                              alt="Question preview"
+                              className="h-10 w-auto rounded border border-slate-200 bg-slate-50 object-contain"
+                            />
+                            <span className="text-[11px] text-[#5C6B7F] truncate max-w-[160px]">
+                              {q.questionImage}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-2 px-3 font-bold">
                         {String.fromCharCode(65 + q.correctOptionIndex)}

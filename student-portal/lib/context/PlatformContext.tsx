@@ -291,7 +291,7 @@ interface PlatformContextValue {
   // Cart, Checkout, Orders & Coupons
   cart: OrderItem[];
   addToCart: (item: OrderItem) => void;
-  removeFromCart: (id: string) => void;
+  removeFromCart: (id: string, itemType?: OrderItem["itemType"]) => void;
   clearCart: () => void;
   orders: Order[];
   refreshAdminOrders: () => Promise<void>;
@@ -1686,7 +1686,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (currentUser?.role === "admin") return;
     if (isItemPurchased(item.itemType, item.id, item.title)) return;
     setCart((prev) =>
-      prev.some((i) => i.id === item.id) ? prev : [...prev, item]
+      prev.some((i) => i.id === item.id && i.itemType === item.itemType)
+        ? prev
+        : [...prev, item]
     );
   };
 
@@ -1701,8 +1703,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cart, cartHydrated, isItemPurchased]);
 
-  const removeFromCart = (id: string) => {
-    setCart((prev) => prev.filter((i) => i.id !== id));
+  const removeFromCart = (id: string, itemType?: OrderItem["itemType"]) => {
+    setCart((prev) =>
+      prev.filter((i) =>
+        itemType ? !(i.id === id && i.itemType === itemType) : i.id !== id
+      )
+    );
   };
 
   const clearCart = () => setCart([]);

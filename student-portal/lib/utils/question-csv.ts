@@ -1,9 +1,9 @@
 import type { TestDifficulty, TestQuestion } from "@/lib/types/platform";
 
 export const SAMPLE_QUESTION_CSV = [
-  "Subject,Topic,Difficulty,Question,OptA,OptB,OptC,OptD,CorrectIdx(0-3),Explanation,Marks,NegMarks",
-  'Physics,Electrostatics,Moderate,"What is the SI unit of electric flux?",N·m²/C,J/C,V/m,C/m²,0,"Electric flux Φ = E·A has units (N/C)·m² = N·m²/C.",4,1',
-  'Chemistry,Chemical Bonding,Easy,"What is the hybridization of carbon in methane (CH4)?",sp,sp2,sp3,dsp2,2,"Methane has 4 sigma bonds and 0 lone pairs giving sp3 hybridization.",4,1',
+  "Subject,Topic,Difficulty,Question,OptA,OptB,OptC,OptD,CorrectIdx(0-3),Explanation,ImageURL,Marks,NegMarks",
+  'Physics,Electrostatics,Moderate,"What is the SI unit of electric flux?",N·m²/C,J/C,V/m,C/m²,0,"Electric flux Φ = E·A has units (N/C)·m² = N·m²/C.",,4,1',
+  'Chemistry,Chemical Bonding,Easy,"What is the hybridization of carbon in methane (CH4)?",sp,sp2,sp3,dsp2,2,"Methane has 4 sigma bonds and 0 lone pairs giving sp3 hybridization.",,4,1',
 ].join("\n");
 
 /**
@@ -39,14 +39,32 @@ export interface CsvParseResult {
   errors: Array<{ line: number; reason: string }>;
 }
 
+interface CsvHeaderLayout {
+  imageCol: number;
+  marksCol: number;
+  negMarksCol: number;
+}
+
+function normalizeHeaderName(value: string): string {
+  return value.toLowerCase().replace(/[\s_-]+/g, "");
+}
+
+function isNumericCell(value: string | undefined): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && Number.isFinite(Number(trimmed));
+}
+
 export function parseQuestionCsv(raw: string): CsvParseResult {
   const lines = raw
+    .replace(/^\uFEFF/, "")
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
 
   const valid: TestQuestion[] = [];
   const errors: Array<{ line: number; reason: string }> = [];
+  let headerLayout: CsvHeaderLayout | null = null;
 
   lines.forEach((line, idx) => {
     const lineNum = idx + 1;
@@ -54,9 +72,29 @@ export function parseQuestionCsv(raw: string): CsvParseResult {
 
     if (
       idx === 0 &&
-      cols[0]?.toLowerCase() === "subject" &&
-      cols[3]?.toLowerCase().includes("question")
+      normalizeHeaderName(cols[0] ?? "") === "subject" &&
+      cols.some((c) => normalizeHeaderName(c).includes("question"))
     ) {
+      const normalized = cols.map(normalizeHeaderName);
+      headerLayout = {
+        imageCol: normalized.findIndex(
+          (h) =>
+            h === "imageurl" ||
+            h === "questionimage" ||
+            h === "questionimageurl" ||
+            h === "image" ||
+            h === "imgurl"
+        ),
+        marksCol: normalized.findIndex(
+          (h) => h === "marks" || h === "positivemarks"
+        ),
+        negMarksCol: normalized.findIndex(
+          (h) =>
+            h === "negmarks" ||
+            h === "negativemarks" ||
+            h.startsWith("neg")
+        ),
+      };
       return;
     }
 
@@ -79,9 +117,42 @@ export function parseQuestionCsv(raw: string): CsvParseResult {
       opt3,
       correctIdxRaw,
       explanation = "",
-      marksRaw = "4",
-      negRaw = "1",
     ] = cols;
+
+    let imageUrlRaw = "";
+    let marksRaw = "4";
+    let negRaw = "1";
+
+    if (headerLayout) {
+      imageUrlRaw =
+        headerLayout.imageCol >= 0 ? (cols[headerLayout.imageCol] ?? "") : "";
+      marksRaw =
+        headerLayout.marksCol >= 0
+          ? (cols[headerLayout.marksCol] ?? "4")
+          : (cols[headerLayout.imageCol >= 0 ? 11 : 10] ?? "4");
+      negRaw =
+        headerLayout.negMarksCol >= 0
+          ? (cols[headerLayout.negMarksCol] ?? "1")
+          : (cols[headerLayout.imageCol >= 0 ? 12 : 11] ?? "1");
+    } else if (cols.length >= 13) {
+      imageUrlRaw = cols[10] ?? "";
+      marksRaw = cols[11] ?? "4";
+      negRaw = cols[12] ?? "1";
+    } else if (cols.length === 12) {
+      if (isNumericCell(cols[10]) && isNumericCell(cols[11])) {
+        marksRaw = cols[10] ?? "4";
+        negRaw = cols[11] ?? "1";
+      } else {
+        imageUrlRaw = cols[10] ?? "";
+        marksRaw = cols[11] ?? "4";
+      }
+    } else if (cols.length === 11) {
+      if (isNumericCell(cols[10])) {
+        marksRaw = cols[10] ?? "4";
+      } else {
+        imageUrlRaw = cols[10] ?? "";
+      }
+    }
 
     if (!questionText) {
       errors.push({ line: lineNum, reason: "Question text is empty." });
@@ -99,12 +170,19 @@ export function parseQuestionCsv(raw: string): CsvParseResult {
       return;
     }
 
+    const questionImage = imageUrlRaw.trim() || undefined;
+    const parsedMarks =
+      marksRaw.trim() !== "" && Number(marksRaw) > 0 ? Number(marksRaw) : 4;
+    const parsedNeg =
+      negRaw.trim() !== "" && Number(negRaw) >= 0 ? Number(negRaw) : 1;
+
     valid.push({
       id: `q-csv-${Date.now()}-${idx}`,
       subject: subject || "General",
       topic: topic || "General",
       difficulty: parsedDiff,
       questionText,
+      ...(questionImage ? { questionImage } : {}),
       options: [
         opt0 || "Option A",
         opt1 || "Option B",
@@ -113,8 +191,8 @@ export function parseQuestionCsv(raw: string): CsvParseResult {
       ],
       correctOptionIndex: Math.trunc(correctIdx),
       explanation,
-      marks: Number(marksRaw) > 0 ? Number(marksRaw) : 4,
-      negativeMarks: Number(negRaw) >= 0 ? Number(negRaw) : 1,
+      marks: parsedMarks,
+      negativeMarks: parsedNeg,
     });
   });
 

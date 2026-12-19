@@ -16,17 +16,17 @@ import {
 } from "lucide-react";
 import type { TestPaper } from "@/lib/types/platform";
 import { usePlatform } from "@/lib/context/PlatformContext";
-import {
-  buildLocalPaidTestLoginUrl,
-  buildLocalTestLoginUrl,
-} from "@/lib/config/test-links";
+import { buildLocalTestLoginUrl } from "@/lib/config/test-links";
 
 export default function TestPaperCard({ test }: { test: TestPaper }) {
   const router = useRouter();
-  const { currentUser, addToCart, isTestUnlocked } = usePlatform();
+  const { currentUser, cart, addToCart, isTestUnlocked } = usePlatform();
   const isAdminSession = currentUser?.role === "admin";
   const unlocked = isTestUnlocked(test);
   const isPaid = !test.isFree || Number(test.price ?? 0) > 0;
+  const inCart = cart.some(
+    (item) => item.id === test.id && item.itemType === "test_paper"
+  );
 
   const subjectTags = test.subject
     .split(",")
@@ -34,19 +34,15 @@ export default function TestPaperCard({ test }: { test: TestPaper }) {
     .filter(Boolean);
 
   const handlePurchase = () => {
-    if (!currentUser) {
-      router.push(buildLocalPaidTestLoginUrl(test));
-      return;
-    }
+    if (unlocked || isAdminSession) return;
     addToCart({
       id: test.id,
       itemType: "test_paper",
       title: test.title,
       price: test.price,
+      details: `${test.examCategory}${test.examYear ? ` (${test.examYear})` : ""} • ${test.totalQuestions} Qs • ${test.durationMinutes} min`,
     });
-    router.push(
-      `/checkout?returnTo=${encodeURIComponent(`/test-papers/${test.slug}`)}`
-    );
+    router.push("/checkout");
   };
 
   return (
@@ -196,29 +192,6 @@ export default function TestPaperCard({ test }: { test: TestPaper }) {
             <span>Start Test</span>
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
           </Link>
-        ) : !currentUser ? (
-          <>
-            <Link
-              href={buildLocalPaidTestLoginUrl(test)}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-xs font-bold py-2.5 px-3 rounded-xl transition-colors"
-            >
-              <span>Details</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-            <Link
-              href={buildLocalPaidTestLoginUrl(test)}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-3 rounded-xl transition-colors"
-            >
-              <ShoppingCart className="w-3.5 h-3.5" />
-              <span>Buy Now ₹{test.price}</span>
-            </Link>
-            <span
-              title="Paid mock test — login and purchase to unlock"
-              className="p-2 rounded-xl bg-slate-100 text-slate-400 shrink-0"
-            >
-              <Lock className="w-3.5 h-3.5" />
-            </span>
-          </>
         ) : (
           <>
             <Link
@@ -238,10 +211,10 @@ export default function TestPaperCard({ test }: { test: TestPaper }) {
                 <button
                   type="button"
                   onClick={handlePurchase}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-3 rounded-xl transition-colors"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold py-2.5 px-3 rounded-xl transition-colors whitespace-nowrap"
                 >
                   <ShoppingCart className="w-3.5 h-3.5" />
-                  <span>Buy Now ₹{test.price}</span>
+                  <span>{inCart ? "In Cart • Checkout" : `Buy Test ₹${test.price}`}</span>
                 </button>
                 <span
                   title="Paid mock test — purchase to unlock"

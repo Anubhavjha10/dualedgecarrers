@@ -4,9 +4,10 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Menu, Phone, X, ArrowRight } from "lucide-react";
+import { ChevronDown, Menu, Phone, ShoppingCart, X, ArrowRight } from "lucide-react";
 import { BRAND, NAV_ITEMS } from "@/lib/site-data";
 import { mainSiteHref } from "@/lib/config/portal-config";
+import { usePlatform } from "@/lib/context/PlatformContext";
 
 const PORTAL_LOCAL_PATHS = new Set(["/courses", "/test-papers", "/login"]);
 
@@ -45,6 +46,7 @@ const SERVICE_DROPDOWN_LINKS = [
 
 export default function Navbar() {
   const pathname = usePathname();
+  const { cart } = usePlatform();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -201,8 +203,21 @@ export default function Navbar() {
           })}
         </nav>
 
-        {/* Right: Signature Diagonal Blue Wedge (flush to right viewport edge) + Mobile Toggle */}
+        {/* Right: Cart Indicator + Signature Diagonal Blue Wedge (flush to right viewport edge) + Mobile Toggle */}
         <div className="flex items-center h-full shrink-0">
+          <Link
+            href="/checkout"
+            aria-label={`Shopping cart (${cart.length} items)`}
+            className="hidden md:inline-flex relative items-center justify-center w-10 h-10 mr-2.5 rounded-lg border border-slate-200 text-[#0B1C39] hover:border-[#0D5EF4] hover:text-[#0D5EF4] transition-colors"
+          >
+            <ShoppingCart className="w-4 h-4" />
+            {cart.length > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0D5EF4] text-white text-[10px] font-extrabold flex items-center justify-center">
+                {cart.length}
+              </span>
+            )}
+          </Link>
+
           {/* Tablet Menu Toggle (placed left of blue wedge so blue panel touches right edge) */}
           <button
             type="button"
@@ -242,6 +257,18 @@ export default function Navbar() {
 
           {/* Mobile Controls (< md) */}
           <div className="flex items-center gap-2 md:hidden pr-4 pl-3">
+            <Link
+              href="/checkout"
+              aria-label={`Shopping cart (${cart.length} items)`}
+              className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 text-[#0B1C39]"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              {cart.length > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0D5EF4] text-white text-[10px] font-extrabold flex items-center justify-center">
+                  {cart.length}
+                </span>
+              )}
+            </Link>
             <a
               href={mainSiteHref("/admission-profiling")}
               className="inline-flex items-center gap-1 bg-[#0D5EF4] text-white text-xs font-bold px-3.5 py-2 rounded-full whitespace-nowrap"

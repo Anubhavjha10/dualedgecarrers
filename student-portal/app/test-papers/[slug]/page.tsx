@@ -22,10 +22,7 @@ import {
 } from "lucide-react";
 import OnlineTestEngine from "@/components/tests/OnlineTestEngine";
 import { usePlatform } from "@/lib/context/PlatformContext";
-import {
-  buildLocalPaidTestLoginUrl,
-  buildLocalTestLoginUrl,
-} from "@/lib/config/test-links";
+import { buildLocalTestLoginUrl } from "@/lib/config/test-links";
 import {
   detectBrowserScreenShare,
   loadActiveExamAttempt,
@@ -41,6 +38,8 @@ function TestPaperDetailPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const enrollIntent = searchParams.get("enroll") === "1";
+  const addToCartIntent = searchParams.get("action") === "add-to-cart";
+  const queryTestId = searchParams.get("testId");
 
   const {
     currentUser,
@@ -49,6 +48,7 @@ function TestPaperDetailPageInner() {
     testSeries,
     packages,
     questions,
+    cart,
     isTestUnlocked,
     isFreeTestEnrolled,
     enrollInFreeTest,
@@ -81,17 +81,55 @@ function TestPaperDetailPageInner() {
     Boolean(testPaper) &&
     (currentUser?.role === "admin" ||
       (testPaper ? isTestUnlocked(testPaper) : false));
+  const inCart = Boolean(
+    testPaper &&
+      cart.some(
+        (item) => item.id === testPaper.id && item.itemType === "test_paper"
+      )
+  );
 
-  // Enforce mandatory Student Portal login before accessing any free or paid test URL
+  // Support external add-to-cart redirect intent for Paid tests (?action=add-to-cart)
   useEffect(() => {
-    if (!authHydrated || isAuthenticated || !testPaper) {
+    if (
+      !authHydrated ||
+      !testPaper ||
+      !isPaid ||
+      !addToCartIntent ||
+      unlocked ||
+      currentUser?.role === "admin"
+    ) {
       return;
     }
-    router.replace(
-      isPaid
-        ? buildLocalPaidTestLoginUrl(testPaper)
-        : buildLocalTestLoginUrl(testPaper)
-    );
+    if (queryTestId && queryTestId !== testPaper.id) {
+      return;
+    }
+    addToCart({
+      id: testPaper.id,
+      itemType: "test_paper",
+      title: testPaper.title,
+      price: testPaper.price,
+      details: `${testPaper.examCategory}${testPaper.examYear ? ` (${testPaper.examYear})` : ""} • ${testPaper.totalQuestions} Qs • ${testPaper.durationMinutes} min`,
+    });
+    router.replace("/checkout");
+  }, [
+    authHydrated,
+    testPaper,
+    isPaid,
+    addToCartIntent,
+    queryTestId,
+    unlocked,
+    currentUser,
+    addToCart,
+    router,
+  ]);
+
+  // Enforce mandatory Student Portal login only before accessing FREE/DEMO test URLs;
+  // Paid test details match Courses (browse -> Add to Cart -> Checkout -> Login at Checkout).
+  useEffect(() => {
+    if (!authHydrated || isAuthenticated || !testPaper || isPaid) {
+      return;
+    }
+    router.replace(buildLocalTestLoginUrl(testPaper));
   }, [authHydrated, isAuthenticated, testPaper, isPaid, router]);
 
   // Automatic deduplicated enrollment after authenticated return with ?enroll=1
@@ -268,7 +306,7 @@ function TestPaperDetailPageInner() {
     );
   }
 
-  if (!currentUser) {
+  if (!isPaid && !currentUser) {
     return (
       <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center p-6">
         <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-10 text-center max-w-md w-full shadow-sm space-y-4">
@@ -279,25 +317,11 @@ function TestPaperDetailPageInner() {
             Student Login Required
           </h2>
           <p className="text-xs sm:text-sm text-[#5C6B7F]">
-            {isPaid ? (
-              <>
-                Please sign in or create a student account on the DualEdge
-                Student Portal to purchase{" "}
-                <strong>{testPaper.title}</strong> and unlock access.
-              </>
-            ) : (
-              <>
-                Please sign in on the DualEdge Student Portal to enroll in{" "}
-                <strong>{testPaper.title}</strong> and unlock access.
-              </>
-            )}
+            Please sign in on the DualEdge Student Portal to enroll in{" "}
+            <strong>{testPaper.title}</strong> and unlock access.
           </p>
           <Link
-            href={
-              isPaid
-                ? buildLocalPaidTestLoginUrl(testPaper)
-                : buildLocalTestLoginUrl(testPaper)
-            }
+            href={buildLocalTestLoginUrl(testPaper)}
             className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full transition-colors"
           >
             <LogIn className="w-4 h-4" />
@@ -336,11 +360,18 @@ function TestPaperDetailPageInner() {
   const handleStartTest = async () => {
     if (!testPaper || loadingPaper) return;
     if (!currentUser) {
-      router.push(
-        isPaid
-          ? buildLocalPaidTestLoginUrl(testPaper)
-          : buildLocalTestLoginUrl(testPaper)
-      );
+      if (!isPaid) {
+        router.push(buildLocalTestLoginUrl(testPaper));
+      } else {
+        addToCart({
+          id: testPaper.id,
+          itemType: "test_paper",
+          title: testPaper.title,
+          price: testPaper.price,
+          details: `${testPaper.examCategory}${testPaper.examYear ? ` (${testPaper.examYear})` : ""} • ${testPaper.totalQuestions} Qs • ${testPaper.durationMinutes} min`,
+        });
+        router.push("/checkout");
+      }
       return;
     }
     if (currentUser.role !== "admin" && !isTestUnlocked(testPaper)) {
@@ -449,19 +480,15 @@ function TestPaperDetailPageInner() {
   };
 
   const handleBuy = () => {
-    if (!currentUser) {
-      router.push(buildLocalPaidTestLoginUrl(testPaper));
-      return;
-    }
+    if (unlocked || currentUser?.role === "admin") return;
     addToCart({
       id: testPaper.id,
       itemType: "test_paper",
       title: testPaper.title,
       price: testPaper.price,
+      details: `${testPaper.examCategory}${testPaper.examYear ? ` (${testPaper.examYear})` : ""} • ${testPaper.totalQuestions} Qs • ${testPaper.durationMinutes} min`,
     });
-    router.push(
-      `/checkout?returnTo=${encodeURIComponent(`/test-papers/${testPaper.slug}`)}`
-    );
+    router.push("/checkout");
   };
 
   if (started && unlocked) {
@@ -657,35 +684,26 @@ function TestPaperDetailPageInner() {
           )}
 
           {/* Start / Enrollment / Purchase Footer */}
-          {!currentUser ? (
+          {!isPaid && !currentUser ? (
             <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <Lock className="w-5 h-5 text-[#0D5EF4] shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-sm font-bold text-[#0B1C39]">
-                    {isPaid
-                      ? "Student Login Required to Purchase Test"
-                      : "Student Login Required to Access Free Test"}
+                    Student Login Required to Access Free Test
                   </h4>
                   <p className="text-xs text-[#5C6B7F] mt-0.5">
-                    {isPaid
-                      ? "Sign in or create a student account on the DualEdge Student Portal to buy and unlock this test."
-                      : "Sign in or create a free student account on the DualEdge Student Portal to enroll and start this test."}
+                    Sign in or create a free student account on the DualEdge
+                    Student Portal to enroll and start this test.
                   </p>
                 </div>
               </div>
               <Link
-                href={
-                  isPaid
-                    ? buildLocalPaidTestLoginUrl(testPaper)
-                    : buildLocalTestLoginUrl(testPaper)
-                }
+                href={buildLocalTestLoginUrl(testPaper)}
                 className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full shrink-0 transition-colors"
               >
                 <LogIn className="w-4 h-4" />
-                <span>
-                  {isPaid ? "Login to Buy Test" : "Login to Enroll & Start"}
-                </span>
+                <span>Login to Enroll &amp; Start</span>
               </Link>
             </div>
           ) : unlocked ? (
@@ -790,14 +808,25 @@ function TestPaperDetailPageInner() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleBuy}
-                className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full shrink-0 transition-colors"
-              >
-                <ShoppingCart className="w-4 h-4" />
-                <span>Buy Now (₹{testPaper.price})</span>
-              </button>
+              {currentUser?.role === "admin" ? (
+                <span className="inline-flex items-center gap-1.5 bg-white border border-amber-300 text-amber-900 text-xs font-bold px-5 py-2.5 rounded-full shrink-0">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Student Account Required</span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleBuy}
+                  className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full shrink-0 transition-colors"
+                >
+                  <ShoppingCart className="w-4 h-4" />
+                  <span>
+                    {inCart
+                      ? `In Cart • Go to Checkout (₹${testPaper.price})`
+                      : `Buy Test (₹${testPaper.price})`}
+                  </span>
+                </button>
+              )}
             </div>
           )}
         </div>

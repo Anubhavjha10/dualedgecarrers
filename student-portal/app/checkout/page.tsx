@@ -1,15 +1,18 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
   CreditCard,
+  FileText,
   Loader2,
   LogIn,
+  PlayCircle,
   ShieldAlert,
   ShoppingBag,
   Tag,
@@ -101,6 +104,7 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
 function CheckoutPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const addTestId = searchParams.get("addTestId")?.trim() ?? "";
   const rawReturnTo = searchParams.get("returnTo") ?? "";
   const safeReturnTo =
     rawReturnTo.startsWith("/test-papers/") && !rawReturnTo.startsWith("//")
@@ -108,10 +112,14 @@ function CheckoutPageInner() {
       : "";
   const {
     cart,
+    addToCart,
     removeFromCart,
     clearCart,
     coupons,
+    courses,
     testPapers,
+    testSeries,
+    packages,
     currentUser,
     authHydrated,
     logout,
@@ -126,10 +134,136 @@ function CheckoutPageInner() {
   const [couponFeedback, setCouponFeedback] = useState("");
   const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
+  const [checkoutNotice, setCheckoutNotice] = useState("");
+  const [alreadyOwnedTestHref, setAlreadyOwnedTestHref] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
+  const processedAddTestIdRef = useRef<string | null>(null);
 
-  const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
+  // Handle Main Website / direct Paid Test add-to-cart intent (?addTestId=...)
+  useEffect(() => {
+    if (!authHydrated || !addTestId) return;
+    if (processedAddTestIdRef.current === addTestId) return;
+    processedAddTestIdRef.current = addTestId;
+
+    const targetTest = testPapers.find(
+      (t) => t.id === addTestId && t.isPublished && !t.isArchived
+    );
+    if (!targetTest) {
+      setCheckoutNotice(
+        "The selected test paper could not be found or is no longer available."
+      );
+      router.replace("/checkout");
+      return;
+    }
+
+    const isPaidTest = !targetTest.isFree || Number(targetTest.price ?? 0) > 0;
+    if (!isPaidTest) {
+      setCheckoutNotice(
+        "Free and demo tests do not require checkout. Enroll directly from Test Papers."
+      );
+      router.replace("/checkout");
+      return;
+    }
+
+    if (
+      currentUser &&
+      isItemPurchased("test_paper", targetTest.id, targetTest.title)
+    ) {
+      setCheckoutNotice(
+        `You have already purchased "${targetTest.title}". You can start attempting it immediately.`
+      );
+      setAlreadyOwnedTestHref(`/test-papers/${targetTest.slug}`);
+      router.replace("/checkout");
+      return;
+    }
+
+    addToCart({
+      id: targetTest.id,
+      itemType: "test_paper",
+      title: targetTest.title,
+      price: targetTest.price,
+      details: `${targetTest.examCategory}${targetTest.examYear ? ` (${targetTest.examYear})` : ""} • ${targetTest.totalQuestions} Qs • ${targetTest.durationMinutes} min`,
+    });
+    setCheckoutNotice("");
+    setAlreadyOwnedTestHref("");
+    router.replace("/checkout");
+  }, [
+    authHydrated,
+    addTestId,
+    testPapers,
+    currentUser,
+    isItemPurchased,
+    addToCart,
+    router,
+  ]);
+
+  // Resolve authoritative catalog metadata & pricing so stale/tampered localStorage values cannot override prices
+  const resolvedCart = useMemo(() => {
+    return cart.map((item) => {
+      if (item.itemType === "test_paper") {
+        const paper = testPapers.find((t) => t.id === item.id);
+        if (paper) {
+          const isPaid = !paper.isFree || Number(paper.price ?? 0) > 0;
+          return {
+            ...item,
+            title: paper.title,
+            price: isPaid ? paper.price : item.price,
+            details:
+              item.details ||
+              `${paper.examCategory}${paper.examYear ? ` (${paper.examYear})` : ""} • ${paper.totalQuestions} Qs • ${paper.durationMinutes} min`,
+            catalogValid: isPaid && paper.isPublished && !paper.isArchived,
+          };
+        }
+      }
+      if (item.itemType === "course") {
+        const course = courses.find((c) => c.id === item.id);
+        if (course) {
+          return {
+            ...item,
+            title: course.title,
+            price: course.discountedPrice,
+            thumbnail: course.thumbnail || item.thumbnail,
+            details:
+              item.details ||
+              `${course.category} • ${course.duration} • ${course.testPapersCount} Test Papers`,
+            catalogValid: course.isPublished && !course.isArchived,
+          };
+        }
+      }
+      if (item.itemType === "test_series") {
+        const bundle = testSeries.find((s) => s.id === item.id);
+        if (bundle) {
+          return {
+            ...item,
+            title: bundle.title,
+            price: bundle.discountedPrice,
+            details:
+              item.details ||
+              `${bundle.category} • ${bundle.testPaperIds.length} Test Papers`,
+            catalogValid: bundle.isPublished,
+          };
+        }
+      }
+      if (item.itemType === "package") {
+        const pkg = packages.find((p) => p.id === item.id);
+        if (pkg) {
+          return {
+            ...item,
+            title: pkg.title,
+            price: pkg.discountedPrice,
+            details:
+              item.details ||
+              `${pkg.duration} • ${pkg.includedCourseIds.length} Courses • ${pkg.includedTestIds.length} Tests`,
+            catalogValid: pkg.isPublished,
+          };
+        }
+      }
+      return { ...item, catalogValid: true };
+    });
+  }, [cart, testPapers, courses, testSeries, packages]);
+
+  const subtotal = resolvedCart.reduce((sum, item) => sum + item.price, 0);
   const localMatch = appliedCouponCode
     ? coupons.find(
         (c) =>
@@ -182,7 +316,7 @@ function CheckoutPageInner() {
   };
 
   const handleRazorpayCheckout = async () => {
-    if (cart.length === 0 || isProcessing) return;
+    if (resolvedCart.length === 0 || isProcessing) return;
     if (!currentUser || currentUser.role !== "student") {
       setCheckoutError(
         currentUser?.role === "admin"
@@ -191,7 +325,14 @@ function CheckoutPageInner() {
       );
       return;
     }
-    const alreadyOwned = cart.filter((item) =>
+    const invalidCatalogItems = resolvedCart.filter((i) => !i.catalogValid);
+    if (invalidCatalogItems.length > 0) {
+      setCheckoutError(
+        `One or more items are unavailable for paid purchase: ${invalidCatalogItems.map((i) => i.title).join(", ")}.`
+      );
+      return;
+    }
+    const alreadyOwned = resolvedCart.filter((item) =>
       isItemPurchased(item.itemType, item.id, item.title)
     );
     if (alreadyOwned.length > 0) {
@@ -222,7 +363,7 @@ function CheckoutPageInner() {
         userId: currentUser.id,
         ...(appliedCouponCode ? { couponCode: appliedCouponCode } : {}),
         discountAmount: discount,
-        items: cart.map((item) => ({
+        items: resolvedCart.map((item) => ({
           itemType: item.itemType,
           itemId: item.id,
           title: item.title,
@@ -248,7 +389,7 @@ function CheckoutPageInner() {
         amount: orderRes.amount,
         currency: orderRes.currency,
         name: "Dual Edge Careers",
-        description: cart
+        description: resolvedCart
           .map((item) => item.title)
           .join(", ")
           .slice(0, 200),
@@ -283,7 +424,12 @@ function CheckoutPageInner() {
               id: createdBackendOrder.orderNumber || backendOrderId,
               studentId: currentUser.id,
               studentName: currentUser.fullName,
-              items: [...cart],
+              items: resolvedCart.map(({ id, itemType, title, price }) => ({
+                id,
+                itemType,
+                title,
+                price,
+              })),
               subtotal,
               discountAmount: discount,
               totalAmount: total,
@@ -352,7 +498,25 @@ function CheckoutPageInner() {
       />
 
       <section className="py-14 md:py-18 bg-[#FAFCFF]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          {checkoutNotice && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-amber-950">
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span className="font-semibold">{checkoutNotice}</span>
+              </div>
+              {alreadyOwnedTestHref && (
+                <Link
+                  href={alreadyOwnedTestHref}
+                  className="inline-flex items-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold px-4 py-2 rounded-full transition-colors"
+                >
+                  <PlayCircle className="w-3.5 h-3.5" />
+                  <span>Start Test</span>
+                </Link>
+              )}
+            </div>
+          )}
+
           {createdOrder ? (
             <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-10 text-center max-w-2xl mx-auto shadow-sm">
               <div className="mx-auto w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
@@ -361,14 +525,37 @@ function CheckoutPageInner() {
               <span className="inline-block text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
                 Status: {createdOrder.status}
               </span>
-              <h2 className="mt-3 text-2xl font-bold text-[#0B1C39]">
-                Payment Verified: {createdOrder.id}
-              </h2>
-              <p className="mt-2 text-sm text-[#5C6B7F] leading-relaxed">
-                Your payment of{" "}
-                <strong>₹{createdOrder.totalAmount.toLocaleString("en-IN")}</strong>{" "}
-                has been confirmed.
-              </p>
+              {(() => {
+                const hasTestItems = createdOrder.items.some(
+                  (it) =>
+                    it.itemType === "test_paper" ||
+                    it.itemType === "test_series"
+                );
+                const hasCourseItems = createdOrder.items.some(
+                  (it) => it.itemType === "course" || it.itemType === "package"
+                );
+                return (
+                  <>
+                    <h2 className="mt-3 text-2xl font-bold text-[#0B1C39]">
+                      {hasTestItems
+                        ? "Payment Successful! Your test has been unlocked."
+                        : `Payment Verified: ${createdOrder.id}`}
+                    </h2>
+                    <p className="mt-2 text-sm text-[#5C6B7F] leading-relaxed">
+                      Order <strong>{createdOrder.id}</strong> for{" "}
+                      <strong>
+                        ₹{createdOrder.totalAmount.toLocaleString("en-IN")}
+                      </strong>{" "}
+                      has been confirmed via Razorpay.
+                      {hasTestItems && hasCourseItems
+                        ? " Both your course enrollments and paid test access are now active."
+                        : hasCourseItems
+                          ? " Your course enrollment is now active."
+                          : ""}
+                    </p>
+                  </>
+                );
+              })()}
               {createdOrder.payment.razorpayPaymentId && (
                 <div className="mt-4 inline-block text-left rounded-xl bg-[#FAFCFF] border border-slate-200 px-4 py-3 text-xs text-[#5C6B7F] space-y-1">
                   <div>
@@ -386,29 +573,54 @@ function CheckoutPageInner() {
                 const isVerifiedOrder =
                   createdOrder.status === "Payment Successful" &&
                   createdOrder.payment.verifiedByBackend;
-                const orderedPaper = createdOrder.items.find(
-                  (it) => it.itemType === "test_paper"
-                );
-                const matchedPaper = orderedPaper
-                  ? testPapers.find(
+                const purchasedPapers = createdOrder.items
+                  .filter((it) => it.itemType === "test_paper")
+                  .map((it) =>
+                    testPapers.find(
                       (t) =>
-                        t.id === orderedPaper.id ||
+                        t.id === it.id ||
                         t.title.trim().toLowerCase() ===
-                          orderedPaper.title.trim().toLowerCase()
+                          it.title.trim().toLowerCase()
                     )
-                  : undefined;
-                const purchasedTestHref =
-                  safeReturnTo ||
-                  (matchedPaper ? `/test-papers/${matchedPaper.slug}` : "");
+                  )
+                  .filter((p): p is NonNullable<typeof p> => Boolean(p));
+                const firstPaperHref =
+                  (purchasedPapers[0]
+                    ? `/test-papers/${purchasedPapers[0].slug}`
+                    : "") || safeReturnTo;
+                const hasCourseItems = createdOrder.items.some(
+                  (it) => it.itemType === "course" || it.itemType === "package"
+                );
+                const hasSeriesItems = createdOrder.items.some(
+                  (it) => it.itemType === "test_series"
+                );
 
                 return (
                   <div className="mt-7 flex flex-wrap justify-center gap-3.5">
-                    {isVerifiedOrder && purchasedTestHref && (
+                    {isVerifiedOrder && firstPaperHref && (
                       <Link
-                        href={purchasedTestHref}
+                        href={firstPaperHref}
                         className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-6 py-3 rounded-full shadow-md shadow-emerald-600/20 transition-colors"
                       >
-                        <span>Start Purchased Test</span>
+                        <PlayCircle className="w-4 h-4" />
+                        <span>Start Test</span>
+                      </Link>
+                    )}
+                    {isVerifiedOrder && !firstPaperHref && hasSeriesItems && (
+                      <Link
+                        href="/student/my-tests"
+                        className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-6 py-3 rounded-full shadow-md shadow-emerald-600/20 transition-colors"
+                      >
+                        <PlayCircle className="w-4 h-4" />
+                        <span>Go to My Tests</span>
+                      </Link>
+                    )}
+                    {isVerifiedOrder && hasCourseItems && (
+                      <Link
+                        href="/student/courses"
+                        className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-6 py-3 rounded-full transition-colors"
+                      >
+                        <span>Go to My Courses</span>
                         <ArrowRight className="w-4 h-4" />
                       </Link>
                     )}
@@ -429,7 +641,7 @@ function CheckoutPageInner() {
                 );
               })()}
             </div>
-          ) : cart.length === 0 ? (
+          ) : resolvedCart.length === 0 ? (
             <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center shadow-sm">
               <ShoppingBag className="w-12 h-12 text-slate-300 mx-auto mb-3" />
               <h2 className="text-xl font-bold text-[#0B1C39]">
@@ -459,22 +671,44 @@ function CheckoutPageInner() {
               {/* Left: Cart Items & Coupon */}
               <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 shadow-sm space-y-6">
                 <h2 className="text-xl font-bold text-[#0B1C39] pb-4 border-b border-slate-100">
-                  Order Items ({cart.length})
+                  Order Items ({resolvedCart.length})
                 </h2>
 
                 <div className="divide-y divide-slate-100">
-                  {cart.map((item) => (
+                  {resolvedCart.map((item) => (
                     <div
-                      key={item.id}
+                      key={`${item.itemType}-${item.id}`}
                       className="py-4 flex items-center justify-between gap-4"
                     >
-                      <div>
-                        <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4] mb-1">
-                          {item.itemType.replace("_", " ")}
-                        </span>
-                        <h3 className="text-sm sm:text-base font-bold text-[#0B1C39]">
-                          {item.title}
-                        </h3>
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        {item.thumbnail ? (
+                          <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200/80">
+                            <Image
+                              src={item.thumbnail}
+                              alt={item.title}
+                              fill
+                              sizes="56px"
+                              className="object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-14 h-14 rounded-xl bg-[#EFF7FF] border border-[#CFE3FF] text-[#0D5EF4] flex items-center justify-center shrink-0">
+                            <FileText className="w-6 h-6" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4] mb-1">
+                            {item.itemType.replace("_", " ")}
+                          </span>
+                          <h3 className="text-sm sm:text-base font-bold text-[#0B1C39] truncate">
+                            {item.title}
+                          </h3>
+                          {item.details && (
+                            <p className="text-xs text-[#5C6B7F] mt-0.5 truncate">
+                              {item.details}
+                            </p>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-4 shrink-0">
@@ -483,7 +717,7 @@ function CheckoutPageInner() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => removeFromCart(item.id)}
+                          onClick={() => removeFromCart(item.id, item.itemType)}
                           aria-label={`Remove ${item.title}`}
                           className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                         >

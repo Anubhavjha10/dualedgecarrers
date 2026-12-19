@@ -22,6 +22,7 @@ import {
   Receipt,
   Settings,
   ShieldAlert,
+  ShoppingCart,
   User,
   X,
 } from "lucide-react";
@@ -68,8 +69,14 @@ export default function StudentShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { currentUser, authHydrated, studentProfile, notifications, logout } =
-    usePlatform();
+  const {
+    currentUser,
+    authHydrated,
+    studentProfile,
+    notifications,
+    logout,
+    cart,
+  } = usePlatform();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
@@ -216,6 +223,18 @@ export default function StudentShell({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            <Link
+              href="/checkout"
+              aria-label={`Shopping cart (${cart.length} items)`}
+              className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-[#F4F7FB] border border-slate-200 hover:border-[#0D5EF4] text-[#0B1C39] transition-colors"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              {cart.length > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0D5EF4] text-white text-[10px] font-extrabold flex items-center justify-center">
+                  {cart.length}
+                </span>
+              )}
+            </Link>
             <span
               className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full ${
                 isAuthenticated

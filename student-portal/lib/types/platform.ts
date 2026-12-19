@@ -268,6 +268,8 @@ export interface OrderItem {
   itemType: "course" | "test_paper" | "test_series" | "package";
   title: string;
   price: number;
+  thumbnail?: string;
+  details?: string;
 }
 
 export interface Payment {

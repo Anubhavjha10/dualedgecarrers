@@ -738,6 +738,17 @@ export default function AdminSubjectQuestionsPage() {
                     <MathText text={q.questionText} />
                   </p>
 
+                  {q.questionImage && (
+                    <div className="rounded-xl border border-slate-200 overflow-hidden max-w-sm bg-slate-50 p-2">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={q.questionImage}
+                        alt="Question diagram"
+                        className="max-h-48 w-auto mx-auto rounded"
+                      />
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {q.options.map((opt, optIdx) => {
                       const isCorrect = optIdx === q.correctOptionIndex;
