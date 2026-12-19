@@ -50,7 +50,7 @@ export default function AdminInquiriesPage() {
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex flex-wrap gap-2">
-              {["All", "Engineering", "Medical", "Technical", "General"].map(
+              {["All", "Engineering", "Medical", "General"].map(
                 (v) => {
                   const count =
                     v === "All"

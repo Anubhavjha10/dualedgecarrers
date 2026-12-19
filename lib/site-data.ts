@@ -26,7 +26,7 @@ export const BRAND = {
     },
   ],
   shortDescription:
-    "Helping engineering and medical aspirants navigate entrance examinations, application deadlines, counseling procedures, college selection, and pre-college technical skill development.",
+    "Helping engineering and medical aspirants navigate entrance examinations, application deadlines, counseling procedures, and college selection.",
 };
 
 export const NAV_ITEMS: NavItem[] = [
@@ -44,8 +44,8 @@ export const CORE_SERVICES_LIST = [
   "Engineering Admission Counseling",
   "Medical Admission Counseling",
   "Direct Admission Guidance",
-  "Pre-College Technical Certifications",
-  "AI & Coding Education",
+  "Course & Branch Mapping",
+  "Mock Tests & Test Series",
 ];
 
 export const BROCHURE_STATS = [
@@ -62,9 +62,9 @@ export const BROCHURE_STATS = [
     iconKey: "alert" as const,
   },
   {
-    value: "3",
-    label: "Core Service Verticals",
-    detail: "Engineering Admissions, Medical Admissions & Pre-College Technical Certifications",
+    value: "2",
+    label: "Core Admission Verticals",
+    detail: "Dedicated Engineering Admissions & Medical Admissions Counseling",
     iconKey: "layers" as const,
   },
   {
@@ -170,114 +170,4 @@ export const MEDICAL_QUOTA_DISTRIBUTION = [
   { label: "All India Quota", percentage: 15, color: "#0D5EF4" },
   { label: "State Government Quota", percentage: 55, color: "#0891B2" },
   { label: "Deemed & Private Quotas", percentage: 30, color: "#1E3A8A" },
-];
-
-export interface CertificationCourse {
-  id: string;
-  title: string;
-  category: string;
-  level: string;
-  trackLabel: string;
-  summary: string;
-  syllabus: string[];
-  impact: string;
-  image: string;
-}
-
-export const TECHNICAL_COURSES: CertificationCourse[] = [
-  {
-    id: "python-ai-ds",
-    title: "Python for AI & Data Science",
-    category: "AI & Data Foundations",
-    level: "Pre-College & First-Year Ready",
-    trackLabel: "Core Flagship Track",
-    summary:
-      "Master structured Python programming, data manipulation libraries, visual analytics, and introductory machine learning workflows before day one of engineering college.",
-    syllabus: [
-      "Python Syntax",
-      "OOPs",
-      "NumPy",
-      "Pandas",
-      "Data Visualization",
-      "Introduction to Machine Learning",
-    ],
-    impact: "Build foundations for Computer Science, AI/ML and Data Engineering.",
-    image: "/images/tech-coding.jpg",
-  },
-  {
-    id: "core-advanced-java",
-    title: "Core & Advanced Java",
-    category: "Software Systems",
-    level: "Structured Problem Solving",
-    trackLabel: "Systems Track",
-    summary:
-      "Develop strong software engineering fundamentals through object-oriented design, Java collections, concurrent execution, and classical data structures.",
-    syllabus: [
-      "Object-Oriented Programming",
-      "Collections Framework",
-      "Multithreading",
-      "Exception Handling",
-      "Data Structures",
-    ],
-    impact: "Prepare for university CS coursework, competitive coding, and backend application architecture.",
-    image: "/images/engineering-lab.jpg",
-  },
-  {
-    id: "matlab-computation",
-    title: "MATLAB Computation",
-    category: "Scientific Computing",
-    level: "Engineering Mathematics",
-    trackLabel: "Simulation Track",
-    summary:
-      "Learn matrix-driven numerical computing and engineering simulation workflows essential across ECE, EEE, Mechanical, and Computational Engineering branches.",
-    syllabus: [
-      "Numerical Computing",
-      "Matrix Algorithms",
-      "Mathematical Modeling",
-      "Engineering Simulations",
-    ],
-    impact: "Accelerate readiness for engineering labs, mathematical modeling, and signal/system coursework.",
-    image: "/images/students-study.jpg",
-  },
-  {
-    id: "superlog-hardware",
-    title: "Superlog & Hardware Verification",
-    category: "VLSI & Digital Design",
-    level: "Electronics & Chip Design",
-    trackLabel: "Hardware Track",
-    summary:
-      "Bridge digital logic theory with practical hardware description languages, testbench automation, and circuit simulation concepts.",
-    syllabus: [
-      "Digital Logic Modeling",
-      "Circuit Simulation",
-      "Testbench Creation",
-      "Hardware Description Languages",
-    ],
-    impact: "Gain an early head start in Electronics, Embedded Systems, and VLSI verification concepts.",
-    image: "/images/engineering-lab.jpg",
-  },
-  {
-    id: "applied-genai",
-    title: "Applied AI & Generative AI",
-    category: "Modern AI Workflows",
-    level: "Pre-College Innovation",
-    trackLabel: "Profiling Specialization",
-    summary:
-      "Explore practical AI literacy, prompt engineering, foundation model workflows, and responsible AI problem-solving aligned with modern engineering curricula.",
-    syllabus: [
-      "Generative AI Fundamentals",
-      "Prompt Design & Structured Reasoning",
-      "LLM Application Workflows",
-      "AI Ethics & Verification",
-    ],
-    impact: "Equip incoming engineering undergraduates with practical AI fluency alongside core coding skills.",
-    image: "/images/tech-coding.jpg",
-  },
-];
-
-export const TECHNICAL_SKILLS_INDEX = [
-  { label: "Python & Applied AI", percentage: 40, color: "#0D5EF4" },
-  { label: "Java Systems", percentage: 25, color: "#0891B2" },
-  { label: "MATLAB", percentage: 20, color: "#1E3A8A" },
-  { label: "Superlog / VLSI", percentage: 15, color: "#F59E0B" },
 ];

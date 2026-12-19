@@ -237,7 +237,7 @@ export default function AdminCoursesPage() {
   return (
     <AdminShell
       title="Courses Management"
-      subtitle="Create, filter, edit, publish/draft, or delete courses across Engineering, Medical, and Technical tracks."
+      subtitle="Create, filter, edit, publish/draft, or delete courses across Engineering and Medical tracks."
     >
       <div className="space-y-5">
         {/* Top Summary + Primary CTA */}
@@ -270,7 +270,7 @@ export default function AdminCoursesPage() {
         {/* Search & Filters */}
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            {(["All", "Engineering", "Medical", "Technical"] as const).map(
+            {(["All", "Engineering", "Medical"] as const).map(
               (cat) => (
                 <button
                   key={cat}
@@ -357,7 +357,7 @@ export default function AdminCoursesPage() {
             }
             description={
               courses.length === 0
-                ? 'Click "Add New Course" above to list your first Engineering, Medical, or Technical course.'
+                ? 'Click "Add New Course" above to list your first Engineering or Medical course.'
                 : "Try clearing the search query or switching category/status filters."
             }
           />
@@ -591,7 +591,6 @@ export default function AdminCoursesPage() {
                         >
                           <option value="Engineering">Engineering</option>
                           <option value="Medical">Medical</option>
-                          <option value="Technical">Technical</option>
                         </select>
                       </div>
 

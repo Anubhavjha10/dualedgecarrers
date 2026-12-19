@@ -189,7 +189,6 @@ export default function AdminPackagesPage() {
                 >
                   <option value="Engineering">Engineering</option>
                   <option value="Medical">Medical</option>
-                  <option value="Technical">Technical</option>
                   <option value="All">All</option>
                 </select>
               </div>

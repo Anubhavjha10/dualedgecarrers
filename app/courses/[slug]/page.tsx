@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import PageBanner from "@/components/sections/PageBanner";
 import { usePlatform } from "@/lib/context/PlatformContext";
+import { buildStudentPortalUrl } from "@/lib/config/portal-links";
 
 export default function CourseDetailPage() {
   const params = useParams<{ slug: string }>();
@@ -260,13 +261,13 @@ export default function CourseDetailPage() {
 
                 <div className="mt-5 space-y-3">
                   {purchased ? (
-                    <Link
-                      href="/student/courses"
+                    <a
+                      href={buildStudentPortalUrl("/student/courses")}
                       className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold py-3.5 rounded-full shadow-md shadow-emerald-600/20 transition-all"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       <span>Already Enrolled — Go to My Courses</span>
-                    </Link>
+                    </a>
                   ) : isAdminSession ? (
                     <div className="w-full flex items-center justify-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold py-3 rounded-full">
                       <Lock className="w-4 h-4" />

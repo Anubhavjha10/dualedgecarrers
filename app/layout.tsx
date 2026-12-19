@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     template: "%s | DualEdge Careers",
   },
   description:
-    "DualEdge Careers helps engineering and medical aspirants navigate entrance examinations, application deadlines, counseling procedures, college selection, and pre-college technical skill development.",
+    "DualEdge Careers helps engineering and medical aspirants navigate entrance examinations, application deadlines, counseling procedures, and college selection.",
   keywords: [
     "DualEdge Careers",
     "Education Consultancy",
@@ -18,7 +18,6 @@ export const metadata: Metadata = {
     "JEE Main Counseling",
     "Medical Admissions",
     "NEET-UG Counseling",
-    "Pre-College Technical Certifications",
     "Admission Profiling",
   ],
 };

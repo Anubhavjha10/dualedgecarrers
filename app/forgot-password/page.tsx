@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
+import { buildStudentPortalUrl } from "@/lib/config/portal-links";
 
 export default function ForgotPasswordRedirectPage() {
-  redirect("https://students.dualedgecareers.com/forgot-password");
+  redirect(buildStudentPortalUrl("/forgot-password"));
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -16,6 +16,13 @@ import {
 } from "lucide-react";
 import { BRAND } from "@/lib/site-data";
 import { usePlatform } from "@/lib/context/PlatformContext";
+import {
+  createRazorpayOrderApi,
+  getFormFeesApi,
+  getRazorpayKeyApi,
+  verifyRazorpayPaymentApi,
+} from "@/lib/services/platform-api";
+import { loadRazorpayCheckoutScript } from "@/lib/utils/razorpay";
 
 export interface AdmissionProfileData {
   // Section 1: Candidate & Guardian Particulars
@@ -45,9 +52,8 @@ export interface AdmissionProfileData {
   engineeringExams: string[];
   medicalExams: string[];
 
-  // Section 4: Services & Certification Enrollment
+  // Section 4: Admission Support Services
   admissionPackages: string[];
-  technicalCertifications: string[];
 
   // Section 5: College Preferences & Financial Planning
   targetSegment: string;
@@ -86,7 +92,6 @@ const INITIAL_FORM_DATA: AdmissionProfileData = {
   medicalExams: [],
 
   admissionPackages: [],
-  technicalCertifications: [],
 
   targetSegment: "",
   annualFeeBudget: "",
@@ -101,7 +106,7 @@ const STEPS = [
   { id: 1, shortTitle: "Particulars", fullTitle: "Candidate & Guardian Particulars" },
   { id: 2, shortTitle: "Academics", fullTitle: "Academic Background" },
   { id: 3, shortTitle: "Exams", fullTitle: "Target Entrance Examinations" },
-  { id: 4, shortTitle: "Services", fullTitle: "Services & Certification Enrollment" },
+  { id: 4, shortTitle: "Services", fullTitle: "Admission Support Services" },
   { id: 5, shortTitle: "Preferences", fullTitle: "College Preferences & Financial Planning" },
   { id: 6, shortTitle: "Declaration", fullTitle: "Declaration & Authorization" },
   { id: 7, shortTitle: "Review", fullTitle: "Final Review & Submit" },
@@ -192,15 +197,6 @@ const ADMISSION_PACKAGES = [
   "Course & Branch Mapping",
 ];
 
-const CERTIFICATION_OPTIONS = [
-  "Python for AI & ML",
-  "Core & Advanced Java",
-  "MATLAB Computation",
-  "Superlog / Hardware",
-  "Applied AI & GenAI",
-  "All 5 Fast-Track Pack",
-];
-
 const TARGET_SEGMENTS = [
   "Top Government Only",
   "Top Private / Deemed",
@@ -228,7 +224,8 @@ export default function AdmissionProfilingForm({
   prefillData,
   onSubmitSuccess,
 }: AdmissionProfilingFormProps = {}) {
-  const { submitEnquiryToBackend } = usePlatform();
+  const { currentUser, submitEnquiryToBackend, refreshStudentOrders } =
+    usePlatform();
   const [formData, setFormData] = useState<AdmissionProfileData>(() => ({
     ...INITIAL_FORM_DATA,
     ...prefillData,
@@ -239,6 +236,24 @@ export default function AdmissionProfilingForm({
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitted, setSubmitted] = useState<boolean>(false);
   const [referenceNumber, setReferenceNumber] = useState<string>("");
+  const [profilingFee, setProfilingFee] = useState<number>(0);
+
+  useEffect(() => {
+    if (onSubmitSuccess) return;
+    let active = true;
+    getFormFeesApi()
+      .then((fees) => {
+        if (active && typeof fees?.profilingFormFee === "number") {
+          setProfilingFee(Math.max(0, fees.profilingFormFee));
+        }
+      })
+      .catch(() => {
+        // Fallback to ₹0 if form-fees endpoint is unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [onSubmitSuccess]);
 
   const updateField = <K extends keyof AdmissionProfileData>(
     field: K,
@@ -255,11 +270,7 @@ export default function AdmissionProfilingForm({
   };
 
   const toggleArrayOption = (
-    field:
-      | "engineeringExams"
-      | "medicalExams"
-      | "admissionPackages"
-      | "technicalCertifications",
+    field: "engineeringExams" | "medicalExams" | "admissionPackages",
     option: string
   ) => {
     setFormData((prev) => {
@@ -349,12 +360,9 @@ export default function AdmissionProfilingForm({
     }
 
     if (step === 4) {
-      if (
-        formData.admissionPackages.length === 0 &&
-        formData.technicalCertifications.length === 0
-      ) {
+      if (formData.admissionPackages.length === 0) {
         newErrors.admissionPackages =
-          "Select at least one Admission Package or Technical Certification track.";
+          "Select at least one Admission Support Service.";
       }
     }
 
@@ -398,6 +406,102 @@ export default function AdmissionProfilingForm({
     window.scrollTo({ top: 220, behavior: "smooth" });
   };
 
+  const processProfilingPayment = async (
+    feeInRupees: number
+  ): Promise<{
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }> => {
+    const scriptLoaded = await loadRazorpayCheckoutScript();
+    const RazorpayCtor = window.Razorpay;
+    if (!scriptLoaded || !RazorpayCtor) {
+      throw new Error(
+        "Unable to load Razorpay Checkout SDK. Please check your internet connection."
+      );
+    }
+
+    const orderRes = await createRazorpayOrderApi({
+      formType: "PROFILING_FORM",
+      amount: Math.round(feeInRupees * 100),
+      currency: "INR",
+      receipt: `prof_${Date.now()}`,
+    });
+    const keyId = orderRes.key_id || (await getRazorpayKeyApi()).key_id;
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const rzp = new RazorpayCtor({
+        key: keyId,
+        amount: orderRes.amount,
+        currency: orderRes.currency,
+        name: "Dual Edge Careers",
+        description: "Student Admission Profiling Fee",
+        order_id: orderRes.order_id,
+        prefill: {
+          name: formData.studentName || currentUser?.fullName || undefined,
+          email: currentUser?.email || undefined,
+          contact: formData.studentWhatsApp || currentUser?.mobile || undefined,
+        },
+        theme: { color: "#0D5EF4" },
+        modal: {
+          ondismiss: () => {
+            if (!settled) {
+              settled = true;
+              reject(
+                new Error(
+                  "Payment was cancelled. Your form details are preserved — you can retry."
+                )
+              );
+            }
+          },
+        },
+        handler: async (paymentResponse) => {
+          try {
+            const verifyRes = await verifyRazorpayPaymentApi({
+              razorpay_order_id: paymentResponse.razorpay_order_id,
+              razorpay_payment_id: paymentResponse.razorpay_payment_id,
+              razorpay_signature: paymentResponse.razorpay_signature,
+            });
+            if (!verifyRes.verified) {
+              throw new Error(
+                verifyRes.message || "Payment signature verification failed."
+              );
+            }
+            settled = true;
+            resolve({
+              razorpayOrderId: paymentResponse.razorpay_order_id,
+              razorpayPaymentId: paymentResponse.razorpay_payment_id,
+              razorpaySignature: paymentResponse.razorpay_signature,
+            });
+          } catch (err) {
+            settled = true;
+            reject(
+              err instanceof Error
+                ? err
+                : new Error("Payment verification failed. Please try again.")
+            );
+          }
+        },
+      });
+
+      rzp.on("payment.failed", (resp) => {
+        if (!settled) {
+          settled = true;
+          reject(
+            new Error(
+              resp.error?.description ||
+                resp.error?.reason ||
+                "Payment failed in Razorpay checkout."
+            )
+          );
+        }
+      });
+
+      rzp.open();
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateStep(6)) {
@@ -413,14 +517,23 @@ export default function AdmissionProfilingForm({
           setReferenceNumber(ref);
         }
       } else {
-        const vertical: "Engineering" | "Medical" | "Technical" | "General" =
+        let paymentDetails:
+          | {
+              razorpayOrderId: string;
+              razorpayPaymentId: string;
+              razorpaySignature: string;
+            }
+          | undefined;
+        if (profilingFee > 0) {
+          paymentDetails = await processProfilingPayment(profilingFee);
+        }
+
+        const vertical: "Engineering" | "Medical" | "General" =
           formData.stream.toLowerCase().includes("medical")
             ? "Medical"
             : formData.stream.toLowerCase().includes("engineering")
               ? "Engineering"
-              : formData.technicalCertifications.length > 0
-                ? "Technical"
-                : "General";
+              : "General";
         const exams = [
           ...formData.engineeringExams,
           ...formData.medicalExams,
@@ -430,10 +543,7 @@ export default function AdmissionProfilingForm({
           studentPhone: formData.studentWhatsApp.trim(),
           applicationType: vertical,
           selectedCourse:
-            [
-              ...formData.admissionPackages,
-              ...formData.technicalCertifications,
-            ].join(", ") || formData.stream,
+            formData.admissionPackages.join(", ") || formData.stream,
           message: [
             `Stream: ${formData.stream}`,
             exams ? `Target Exams: ${exams}` : "",
@@ -449,7 +559,11 @@ export default function AdmissionProfilingForm({
             .filter(Boolean)
             .join(" | "),
           source: "PUBLIC_ADMISSION_PROFILING",
+          ...paymentDetails,
         });
+        if (paymentDetails && currentUser?.id) {
+          await refreshStudentOrders().catch(() => {});
+        }
         setReferenceNumber(created.id);
       }
       setSubmitted(true);
@@ -516,13 +630,10 @@ export default function AdmissionProfilingForm({
           </div>
           <div>
             <span className="text-xs text-[#5C6B7F] block">
-              Services &amp; Certifications
+              Selected Services
             </span>
             <span className="font-semibold text-[#0B1C39]">
-              {[
-                ...formData.admissionPackages,
-                ...formData.technicalCertifications,
-              ].join(", ")}
+              {formData.admissionPackages.join(", ")}
             </span>
           </div>
         </div>
@@ -1167,7 +1278,7 @@ export default function AdmissionProfilingForm({
           </section>
         )}
 
-        {/* SECTION 4 — SERVICES & CERTIFICATION ENROLLMENT */}
+        {/* SECTION 4 — ADMISSION SUPPORT SERVICES */}
         {currentStep === 4 && (
           <section className="space-y-7">
             <div className="border-b border-slate-100 pb-4">
@@ -1175,10 +1286,10 @@ export default function AdmissionProfilingForm({
                 Section 4 of 6
               </span>
               <h2 className="mt-1 text-2xl font-bold text-[#0B1C39]">
-                Services &amp; Certification Enrollment
+                Admission Support Services
               </h2>
               <p className="mt-1 text-sm text-[#5C6B7F]">
-                Choose the admission support packages and pre-college technical certifications you wish to enroll in.
+                Choose the admission support packages and counseling services you wish to enroll in.
               </p>
             </div>
 
@@ -1213,37 +1324,6 @@ export default function AdmissionProfilingForm({
                         className="w-4 h-4 accent-[#0D5EF4]"
                       />
                       <span>{pkg}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <h3 className="text-base font-bold text-[#0B1C39] mb-3">
-                Pre-College Technical Certifications
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {CERTIFICATION_OPTIONS.map((cert) => {
-                  const checked = formData.technicalCertifications.includes(cert);
-                  return (
-                    <label
-                      key={cert}
-                      className={`flex items-center gap-3 rounded-xl border px-4 py-3.5 text-sm font-semibold cursor-pointer transition-all ${
-                        checked
-                          ? "bg-[#EFF7FF] border-[#0D5EF4] text-[#0D5EF4]"
-                          : "bg-[#F3F6FA] border-slate-200 text-[#0B1C39] hover:border-slate-300"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() =>
-                          toggleArrayOption("technicalCertifications", cert)
-                        }
-                        className="w-4 h-4 accent-[#0D5EF4]"
-                      />
-                      <span>{cert}</span>
                     </label>
                   );
                 })}
@@ -1362,9 +1442,8 @@ export default function AdmissionProfilingForm({
                 />
                 <span className="text-sm leading-relaxed text-[#0B1C39] font-medium">
                   I confirm that the details provided are correct. I authorize
-                  DualEdge Careers to contact me with admission alerts,
-                  counseling schedules and technical certification updates via
-                  Phone &amp; WhatsApp.
+                  DualEdge Careers to contact me with admission alerts and
+                  counseling schedules via Phone &amp; WhatsApp.
                 </span>
               </label>
               {errors.declarationAccepted && (
@@ -1550,7 +1629,7 @@ export default function AdmissionProfilingForm({
               <div className="rounded-2xl bg-[#FAFCFF] border border-slate-200 p-5 space-y-2 text-sm">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-2 mb-2">
                   <h3 className="font-bold text-[#0B1C39]">
-                    4–5. Packages, Certifications &amp; Budget
+                    4–5. Packages &amp; Budget
                   </h3>
                   <button
                     type="button"
@@ -1565,12 +1644,6 @@ export default function AdmissionProfilingForm({
                   <strong className="text-[#5C6B7F]">Packages:</strong>{" "}
                   {formData.admissionPackages.length > 0
                     ? formData.admissionPackages.join(", ")
-                    : "None selected"}
-                </p>
-                <p>
-                  <strong className="text-[#5C6B7F]">Certifications:</strong>{" "}
-                  {formData.technicalCertifications.length > 0
-                    ? formData.technicalCertifications.join(", ")
                     : "None selected"}
                 </p>
                 <p>
@@ -1653,7 +1726,11 @@ export default function AdmissionProfilingForm({
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
-                  {submitting ? "Submitting Profile..." : "Submit Admission Profile"}
+                  {submitting
+                    ? "Submitting Profile..."
+                    : !onSubmitSuccess && profilingFee > 0
+                      ? `Pay ₹${profilingFee.toLocaleString("en-IN")} & Submit Admission Profile`
+                      : "Submit Admission Profile"}
                 </span>
               </button>
             </div>

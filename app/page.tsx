@@ -55,10 +55,10 @@ const CORE_PILLARS = [
   },
   {
     number: "04",
-    title: "Pre-College Technical Edge",
+    title: "Direct Admission Guidance",
     description:
-      "Industry-oriented Python, AI, Java, MATLAB, and VLSI verification training before college begins.",
-    icon: Code2,
+      "Transparent college selection, budget alignment, and institutional quota pathways for eligible aspirants.",
+    icon: Building2,
   },
 ];
 
@@ -88,9 +88,9 @@ const PROCESS_STEPS = [
   },
   {
     step: "Step 03",
-    title: "Counseling & Technical Readiness",
+    title: "Counseling & Seat Allotment",
     description:
-      "Execute round-by-round counseling decisions and build pre-college AI & coding skills early.",
+      "Execute round-by-round counseling decisions and secure the best eligible college and branch.",
     icon: GraduationCap,
   },
 ];
@@ -145,8 +145,7 @@ export default function HomePage() {
                 <p className="mt-5 text-sm sm:text-base text-slate-200 leading-relaxed max-w-xl">
                   {BRAND.supportingMessage} We help students and parents navigate
                   entrance examinations, application deadlines, counseling
-                  procedures, college selection, and pre-college technical skill
-                  development — with{" "}
+                  procedures, and college selection — with{" "}
                   <strong className="text-white font-semibold">
                     {BRAND.tagline}
                   </strong>
@@ -449,7 +448,7 @@ export default function HomePage() {
             eyebrow="Core Service Categories"
             title="Comprehensive Guidance Across Every Stage"
             highlight="Every Stage"
-            description="Explore our specialized admission verticals, form filing support, counseling strategy, and pre-college technical certifications."
+            description="Explore our specialized admission verticals, form filing support, counseling strategy, and direct admission guidance."
           />
 
           <StaggerContainer className="mt-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
@@ -556,7 +555,7 @@ export default function HomePage() {
             </span>
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-[#60A5FA]" />
-              Pre-College AI &amp; Coding Edge
+              College &amp; Branch Mapping
             </span>
           </div>
         </div>

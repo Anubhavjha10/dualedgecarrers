@@ -37,7 +37,6 @@ const COURSE_TABS: Array<{ label: string; value: "All" | CourseMainCategory }> =
     { label: "All Courses", value: "All" },
     { label: "Engineering", value: "Engineering" },
     { label: "Medical", value: "Medical" },
-    { label: "Technical Certifications", value: "Technical" },
   ];
 
 const TEST_CATEGORIES_HIGHLIGHT = [
@@ -73,7 +72,7 @@ const PLATFORM_STEPS = [
   {
     step: "02",
     title: "Choose Your Course or Test.",
-    desc: "Pick Engineering, Medical, or Technical programs and free/paid test series.",
+    desc: "Pick Engineering or Medical programs and free/paid test series.",
     icon: BookOpen,
   },
   {
@@ -135,7 +134,7 @@ export default function HomepagePlatformSections() {
             eyebrow="Explore Our Courses"
             title="Find the Right Course for Your Career."
             highlight="Right Course"
-            description="Explore structured preparation programs for engineering, medical and technical careers."
+            description="Explore structured preparation programs for engineering and medical entrance exams."
           />
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
@@ -169,7 +168,7 @@ export default function HomepagePlatformSections() {
                 }
                 description={
                   publishedCourses.length === 0
-                    ? "Preparation courses for Engineering, Medical, and Technical tracks will appear here once published."
+                    ? "Preparation courses for Engineering and Medical tracks will appear here once published."
                     : "Try switching tabs or check back soon for upcoming batches in this vertical."
                 }
               />

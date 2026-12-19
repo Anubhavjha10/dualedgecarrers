@@ -17,7 +17,7 @@ interface CtaBannerProps {
 export default function CtaBanner({
   eyebrow = BRAND.tagline,
   heading = "Take the First Step Towards Your Future.",
-  description = "Complete your Student Admission Profiling or connect with our counseling helpline for a structured engineering, medical, or pre-college certification roadmap.",
+  description = "Complete your Student Admission Profiling or connect with our counseling helpline for a structured engineering or medical admission roadmap.",
   primaryLabel = "Apply for Admission Guidance",
   primaryHref = "/admission-profiling",
   secondaryLabel = "Contact Counseling Desk",
