@@ -544,20 +544,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         if (papRes.status === "fulfilled") {
           const mappedPapers = papRes.value.map(mapBackendTestPaperToFrontend);
           setTestPapers(mappedPapers);
-          setTestCategories((prev) => {
-            const next = {
-              Engineering: [...prev.Engineering],
-              Medical: [...prev.Medical],
-              Other: [...prev.Other],
-            };
-            for (const p of mappedPapers) {
-              const cat = p.examCategory.trim();
-              if (cat && !next[p.mainCategory].includes(cat)) {
-                next[p.mainCategory].push(cat);
-              }
-            }
-            return next;
-          });
         }
         if (serRes.status === "fulfilled") {
           setTestSeries(serRes.value.map(mapBackendTestSeriesToFrontend));
@@ -566,24 +552,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           setPackages(pkgRes.value.map(mapBackendCoursePackageToFrontend));
         }
         if (subCatRes.status === "fulfilled") {
-          const mappedExamCats = mapBackendExamCategoriesToRecord(subCatRes.value);
           setExamCategoryItems(subCatRes.value);
-          setTestCategories((prev) => {
-            const mergeUnique = (a: string[], b: string[]) =>
-              Array.from(
-                new Map(
-                  [...a, ...b]
-                    .map((s) => s.trim())
-                    .filter(Boolean)
-                    .map((s) => [s.toLowerCase(), s])
-                ).values()
-              );
-            return {
-              Engineering: mergeUnique(prev.Engineering, mappedExamCats.Engineering),
-              Medical: mergeUnique(prev.Medical, mappedExamCats.Medical),
-              Other: mergeUnique(prev.Other, mappedExamCats.Other),
-            };
-          });
+          setTestCategories(mapBackendExamCategoriesToRecord(subCatRes.value));
         }
 
         await loadAdminOrdersInternal(mappedStudents);
@@ -1025,22 +995,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         if (active) {
           setApplicationServices(services.filter((s) => s.isActive));
           if (pubPapers) {
-            const mappedPubPapers = pubPapers.map(mapBackendTestPaperToFrontend);
-            setTestPapers(mappedPubPapers);
-            setTestCategories((prev) => {
-              const next = {
-                Engineering: [...prev.Engineering],
-                Medical: [...prev.Medical],
-                Other: [...prev.Other],
-              };
-              for (const p of mappedPubPapers) {
-                const cat = p.examCategory.trim();
-                if (cat && !next[p.mainCategory].includes(cat)) {
-                  next[p.mainCategory].push(cat);
-                }
-              }
-              return next;
-            });
+            setTestPapers(pubPapers.map(mapBackendTestPaperToFrontend));
           }
           if (pubSeries) {
             setTestSeries(pubSeries.map(mapBackendTestSeriesToFrontend));
@@ -1049,24 +1004,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             setPackages(pubPackages.map(mapBackendCoursePackageToFrontend));
           }
           if (pubSubCats) {
-            const mappedExamCats = mapBackendExamCategoriesToRecord(pubSubCats);
             setExamCategoryItems(pubSubCats);
-            setTestCategories((prev) => {
-              const mergeUnique = (a: string[], b: string[]) =>
-                Array.from(
-                  new Map(
-                    [...a, ...b]
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                      .map((s) => [s.toLowerCase(), s])
-                  ).values()
-                );
-              return {
-                Engineering: mergeUnique(prev.Engineering, mappedExamCats.Engineering),
-                Medical: mergeUnique(prev.Medical, mappedExamCats.Medical),
-                Other: mergeUnique(prev.Other, mappedExamCats.Other),
-              };
-            });
+            setTestCategories(mapBackendExamCategoriesToRecord(pubSubCats));
           }
         }
       } catch {
@@ -1284,16 +1223,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
   const upsertTestPaperAsync = async (test: TestPaper): Promise<TestPaper> => {
     const isUuid = UUID_REGEX.test(test.id);
-    if (test.examCategory.trim()) {
-      setTestCategories((prev) => ({
-        ...prev,
-        [test.mainCategory]: prev[test.mainCategory].includes(
-          test.examCategory.trim()
-        )
-          ? prev[test.mainCategory]
-          : [...prev[test.mainCategory], test.examCategory.trim()],
-      }));
-    }
     setTestPapers((prev) => {
       const exists = prev.some((t) => t.id === test.id);
       if (exists) return prev.map((t) => (t.id === test.id ? test : t));
@@ -1376,22 +1305,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     ): Promise<void> => {
       const fetchPapers = async () => {
         const rawPapers = await getTestPapersApi(true);
-        const mappedPapers = rawPapers.map(mapBackendTestPaperToFrontend);
-        setTestPapers(mappedPapers);
-        setTestCategories((prev) => {
-          const next = {
-            Engineering: [...prev.Engineering],
-            Medical: [...prev.Medical],
-            Other: [...prev.Other],
-          };
-          for (const p of mappedPapers) {
-            const cat = p.examCategory.trim();
-            if (cat && !next[p.mainCategory].includes(cat)) {
-              next[p.mainCategory].push(cat);
-            }
-          }
-          return next;
-        });
+        setTestPapers(rawPapers.map(mapBackendTestPaperToFrontend));
       };
 
       const fetchSeries = async () => {
@@ -1401,24 +1315,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
       const fetchSubCategories = async () => {
         const examCats = await getExamCategoriesApi();
-        const mappedExamCats = mapBackendExamCategoriesToRecord(examCats);
         setExamCategoryItems(examCats);
-        setTestCategories((prev) => {
-          const mergeUnique = (a: string[], b: string[]) =>
-            Array.from(
-              new Map(
-                [...a, ...b]
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-                  .map((s) => [s.toLowerCase(), s])
-              ).values()
-            );
-          return {
-            Engineering: mergeUnique(prev.Engineering, mappedExamCats.Engineering),
-            Medical: mergeUnique(prev.Medical, mappedExamCats.Medical),
-            Other: mergeUnique(prev.Other, mappedExamCats.Other),
-          };
-        });
+        setTestCategories(mapBackendExamCategoriesToRecord(examCats));
       };
 
       if (scope === "papers") {
