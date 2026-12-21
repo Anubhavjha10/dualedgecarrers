@@ -724,7 +724,7 @@ export default function AdminSubjectQuestionsPage() {
               setBanner({
                 type: "success",
                 text: result.isComplete
-                  ? `Automatically added ${uniqueNewIds.length} ${paper.difficulty} ${activeSubject} questions matching ${result.examLabel} rules.`
+                  ? `Automatically added ${uniqueNewIds.length} ${activeSubject} questions (Preferred: ${paper.difficulty} — ${result.difficultyBreakdown.Easy} Easy, ${result.difficultyBreakdown.Moderate} Moderate, ${result.difficultyBreakdown.Hard} Hard).`
                   : `Attached partial draft selection (${uniqueNewIds.length}/${result.totalRequired} ${activeSubject} questions). Paper kept unpublished until remaining questions are added.`,
               });
             }}

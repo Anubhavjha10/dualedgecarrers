@@ -204,7 +204,7 @@ export default function AutoPaperGeneratorModal({
             Subject: {activeSubject}
           </span>
           <span className="px-3 py-1 rounded-full bg-[#0B1C39] text-white">
-            Difficulty: {paper.difficulty} Only
+            Preferred Difficulty: {paper.difficulty}
           </span>
           {rule && (
             <span className="px-3 py-1 rounded-full bg-[#EFF7FF] text-[#0D5EF4] border border-[#CFE3FF]">
@@ -245,8 +245,8 @@ export default function AutoPaperGeneratorModal({
                 {activeSubject} rules...
               </p>
               <p className="text-xs text-[#5C6B7F]">
-                Applying strict {paper.difficulty} difficulty filter and
-                duplicate checks.
+                Prioritizing {paper.difficulty} difficulty with balanced variety
+                and duplicate checks.
               </p>
             </div>
           ) : loadError ? (
@@ -283,7 +283,7 @@ export default function AutoPaperGeneratorModal({
                 </div>
                 <div className="rounded-2xl bg-[#FAFCFF] border border-slate-200 p-3.5">
                   <span className="text-[11px] font-bold text-[#5C6B7F] block">
-                    Eligible ({paper.difficulty})
+                    Eligible Library Pool
                   </span>
                   <span className="text-xl font-extrabold text-[#0D5EF4]">
                     {preview.totalAvailableEligible}
@@ -328,8 +328,8 @@ export default function AutoPaperGeneratorModal({
                       {preview.excludedInvalidDifficultyCount} question(s)
                     </strong>{" "}
                     in {activeSubject} have missing or invalid difficulty values
-                    and were excluded (strict difficulty mode never assigns
-                    default difficulty).
+                    and were excluded (questions without valid difficulty are
+                    never assigned a default).
                   </span>
                 </div>
               )}
@@ -342,7 +342,7 @@ export default function AutoPaperGeneratorModal({
                     No {activeSubject} Questions in Question Library
                   </h4>
                   <p className="text-xs text-[#5C6B7F]">
-                    Add or CSV-import {paper.difficulty} {activeSubject} questions
+                    Add or CSV-import {activeSubject} questions
                     into the Question Library before generating this paper.
                   </p>
                 </div>
@@ -351,15 +351,17 @@ export default function AutoPaperGeneratorModal({
                   <div className="flex items-start gap-2.5 text-xs sm:text-sm font-bold text-rose-900">
                     <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                     <span>
-                      Insufficient {paper.difficulty} Questions — Paper Is
+                      Insufficient Questions Across Available Difficulties — Paper Is
                       Incomplete ({preview.totalSelected} /{" "}
                       {preview.totalRequired})
                     </span>
                   </div>
                   <p className="text-xs text-rose-800">
-                    Strict rules prevent replacing missing questions with other
-                    difficulties or unrelated topics. Add the missing questions
-                    below to publish a complete {rule.examLabel} paper:
+                    Topic-wise counts could not be fulfilled even after checking
+                    secondary difficulties (
+                    {preview.difficultyPriority.join(" → ")}). Unrelated topics
+                    are never used. Add the missing questions below to publish a
+                    complete {rule.examLabel} paper:
                   </p>
                   <ul className="max-h-28 overflow-y-auto clean-scrollbar text-xs text-rose-900 space-y-1 list-disc pl-5">
                     {preview.shortageMessages.map((msg, i) => (
@@ -368,12 +370,19 @@ export default function AutoPaperGeneratorModal({
                   </ul>
                 </div>
               ) : (
-                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm font-bold text-emerald-900">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>
-                    All {preview.totalRequired} {paper.difficulty}{" "}
-                    {activeSubject} questions matched {rule.examLabel} topic
-                    weightage rules cleanly with zero duplicates.
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-bold text-emerald-900">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      Selected {preview.totalRequired} {activeSubject} questions
+                      matching {rule.examLabel} rules (Preferred:{" "}
+                      {paper.difficulty}).
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-emerald-800">
+                    Mix: {preview.difficultyBreakdown.Easy} Easy •{" "}
+                    {preview.difficultyBreakdown.Moderate} Moderate •{" "}
+                    {preview.difficultyBreakdown.Hard} Hard
                   </span>
                 </div>
               )}
@@ -484,7 +493,7 @@ export default function AutoPaperGeneratorModal({
                 </div>
               ) : preview.selectedQuestions.length === 0 ? (
                 <p className="text-xs text-[#5C6B7F] text-center py-8">
-                  No eligible {paper.difficulty} questions matched the{" "}
+                  No eligible {activeSubject} questions matched the{" "}
                   {rule.examLabel} {activeSubject} topics.
                 </p>
               ) : (

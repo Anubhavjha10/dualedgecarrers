@@ -45,6 +45,8 @@ export interface AutoPaperGenerationResult {
   subCategoryLabel: string;
   subjectLabel: string;
   difficulty: TestDifficulty;
+  difficultyPriority: [TestDifficulty, TestDifficulty, TestDifficulty];
+  difficultyBreakdown: Record<TestDifficulty, number>;
   totalRequired: number;
   totalAvailableEligible: number;
   totalSelected: number;
@@ -57,6 +59,20 @@ export interface AutoPaperGenerationResult {
   selectedQuestions: StrictLibraryQuestion[];
   selectedQuestionIds: string[];
   extraTotalMarks: number;
+}
+
+export function getDifficultyPriorityOrder(
+  preferred: TestDifficulty
+): [TestDifficulty, TestDifficulty, TestDifficulty] {
+  switch (preferred) {
+    case "Easy":
+      return ["Easy", "Moderate", "Hard"];
+    case "Hard":
+      return ["Hard", "Moderate", "Easy"];
+    case "Moderate":
+    default:
+      return ["Moderate", "Easy", "Hard"];
+  }
 }
 
 export function parseStrictDifficulty(raw: unknown): TestDifficulty | null {
@@ -216,6 +232,120 @@ function matchQuestionToTopic(
   return null;
 }
 
+function orderByUsagePenalty(
+  items: StrictLibraryQuestion[],
+  usagePenaltyMap: Map<string, number>
+): StrictLibraryQuestion[] {
+  const buckets = new Map<number, StrictLibraryQuestion[]>();
+  for (const q of items) {
+    const score = usagePenaltyMap.get(q.id) ?? 0;
+    const list = buckets.get(score) ?? [];
+    list.push(q);
+    buckets.set(score, list);
+  }
+  const sortedScores = Array.from(buckets.keys()).sort((a, b) => a - b);
+  const ordered: StrictLibraryQuestion[] = [];
+  for (const score of sortedScores) {
+    ordered.push(...fisherYatesShuffle(buckets.get(score) ?? []));
+  }
+  return ordered;
+}
+
+function selectWithPreferredDifficultyMix(params: {
+  availableForTopic: StrictLibraryQuestion[];
+  requiredCount: number;
+  priorityOrder: [TestDifficulty, TestDifficulty, TestDifficulty];
+  usagePenaltyMap: Map<string, number>;
+}): StrictLibraryQuestion[] {
+  const { availableForTopic, requiredCount, priorityOrder, usagePenaltyMap } =
+    params;
+  if (requiredCount <= 0 || availableForTopic.length === 0) return [];
+
+  const [prefDiff, sec1Diff, sec2Diff] = priorityOrder;
+  const prefOrdered = orderByUsagePenalty(
+    availableForTopic.filter((q) => q.strictDifficulty === prefDiff),
+    usagePenaltyMap
+  );
+  const sec1Ordered = orderByUsagePenalty(
+    availableForTopic.filter((q) => q.strictDifficulty === sec1Diff),
+    usagePenaltyMap
+  );
+  const sec2Ordered = orderByUsagePenalty(
+    availableForTopic.filter((q) => q.strictDifficulty === sec2Diff),
+    usagePenaltyMap
+  );
+
+  const secTotalAvail = sec1Ordered.length + sec2Ordered.length;
+  const totalAvail = prefOrdered.length + secTotalAvail;
+
+  // Pick secondary items distributing across both secondary difficulties
+  const pickSecondary = (needed: number): StrictLibraryQuestion[] => {
+    const result: StrictLibraryQuestion[] = [];
+    let i1 = 0;
+    let i2 = 0;
+    while (
+      result.length < needed &&
+      (i1 < sec1Ordered.length || i2 < sec2Ordered.length)
+    ) {
+      if (i1 >= sec1Ordered.length) {
+        result.push(sec2Ordered[i2++]);
+      } else if (i2 >= sec2Ordered.length) {
+        result.push(sec1Ordered[i1++]);
+      } else {
+        const p1 = usagePenaltyMap.get(sec1Ordered[i1].id) ?? 0;
+        const p2 = usagePenaltyMap.get(sec2Ordered[i2].id) ?? 0;
+        if (p1 + 1 < p2) {
+          result.push(sec1Ordered[i1++]);
+        } else if (p2 + 1 < p1) {
+          result.push(sec2Ordered[i2++]);
+        } else {
+          // Mild priority bias toward first secondary difficulty while mixing both
+          result.push(
+            Math.random() < 0.58 ? sec1Ordered[i1++] : sec2Ordered[i2++]
+          );
+        }
+      }
+    }
+    return result;
+  };
+
+  if (totalAvail <= requiredCount) {
+    return [
+      ...prefOrdered,
+      ...pickSecondary(Math.max(0, totalAvail - prefOrdered.length)),
+    ].slice(0, requiredCount);
+  }
+
+  // Decide preferred count so preferred difficulty stays dominant while
+  // mixing in secondary difficulties whenever available
+  let desiredPref: number;
+  if (secTotalAvail === 0) {
+    desiredPref = requiredCount;
+  } else if (prefOrdered.length === 0) {
+    desiredPref = 0;
+  } else if (requiredCount === 1) {
+    desiredPref = Math.random() < 0.15 ? 0 : 1;
+  } else {
+    const prefRatio = 0.62 + Math.random() * 0.26; // 62%–88% preferred target
+    desiredPref = Math.min(
+      prefOrdered.length,
+      Math.max(1, Math.round(requiredCount * prefRatio))
+    );
+    const shortfallFromSecondary = requiredCount - desiredPref - secTotalAvail;
+    if (shortfallFromSecondary > 0) {
+      desiredPref = Math.min(
+        prefOrdered.length,
+        desiredPref + shortfallFromSecondary
+      );
+    }
+  }
+
+  const pickedPref = prefOrdered.slice(0, desiredPref);
+  const secondaryNeeded = Math.max(0, requiredCount - pickedPref.length);
+  const pickedSec = pickSecondary(secondaryNeeded);
+  return [...pickedPref, ...pickedSec];
+}
+
 export function generateSubjectPaperSelection(params: {
   libraryQuestions: StrictLibraryQuestion[];
   rule: ExamSubjectWeightRule;
@@ -239,6 +369,7 @@ export function generateSubjectPaperSelection(params: {
     extraPenaltyIds,
   } = params;
 
+  const priorityOrder = getDifficultyPriorityOrder(difficulty);
   const allocatedTopics = rule.usesWeightedAllocation
     ? allocateTopicCounts(rule.topics, rule.targetTotal)
     : rule.topics.map((t) => ({ ...t, requiredCount: Math.round(t.weight) }));
@@ -275,9 +406,6 @@ export function generateSubjectPaperSelection(params: {
       excludedInvalidDifficultyCount += 1;
       continue;
     }
-    if (q.strictDifficulty !== difficulty) {
-      continue;
-    }
     if (existingPaperQuestionIds.has(q.id)) {
       continue;
     }
@@ -307,22 +435,13 @@ export function generateSubjectPaperSelection(params: {
       new Set(rawPool.map((q) => q.topic.trim()).filter(Boolean))
     );
 
-    // Bucket by ascending penalty, Fisher-Yates shuffle each equal-score bucket
-    const buckets = new Map<number, StrictLibraryQuestion[]>();
-    for (const q of availableForTopic) {
-      const score = usagePenaltyMap.get(q.id) ?? 0;
-      const list = buckets.get(score) ?? [];
-      list.push(q);
-      buckets.set(score, list);
-    }
+    const picked = selectWithPreferredDifficultyMix({
+      availableForTopic,
+      requiredCount: topicRule.requiredCount,
+      priorityOrder,
+      usagePenaltyMap,
+    });
 
-    const sortedScores = Array.from(buckets.keys()).sort((a, b) => a - b);
-    const orderedCandidates: StrictLibraryQuestion[] = [];
-    for (const score of sortedScores) {
-      orderedCandidates.push(...fisherYatesShuffle(buckets.get(score) ?? []));
-    }
-
-    const picked = orderedCandidates.slice(0, topicRule.requiredCount);
     for (const q of picked) {
       usedInSelection.add(q.id);
       selectedPool.push(q);
@@ -334,7 +453,7 @@ export function generateSubjectPaperSelection(params: {
 
     if (shortage > 0) {
       shortageMessages.push(
-        `Insufficient ${difficulty} questions in ${topicRule.topic}. Required: ${topicRule.requiredCount}, Available: ${availableCount}.`
+        `Insufficient questions in ${topicRule.topic} across all difficulties. Required: ${topicRule.requiredCount}, Available: ${availableCount}.`
       );
     }
 
@@ -350,6 +469,17 @@ export function generateSubjectPaperSelection(params: {
   }
 
   const randomizedSelected = fisherYatesShuffle(selectedPool);
+  const difficultyBreakdown: Record<TestDifficulty, number> = {
+    Easy: 0,
+    Moderate: 0,
+    Hard: 0,
+  };
+  for (const q of randomizedSelected) {
+    if (q.strictDifficulty) {
+      difficultyBreakdown[q.strictDifficulty] += 1;
+    }
+  }
+
   const totalRequired = allocatedTopics.reduce(
     (sum, t) => sum + t.requiredCount,
     0
@@ -362,6 +492,8 @@ export function generateSubjectPaperSelection(params: {
     subCategoryLabel: subCategoryLabel || rule.examLabel,
     subjectLabel: activeSubject || rule.subject,
     difficulty,
+    difficultyPriority: priorityOrder,
+    difficultyBreakdown,
     totalRequired,
     totalAvailableEligible: eligibleQuestions.length,
     totalSelected,
