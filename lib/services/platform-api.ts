@@ -1625,9 +1625,14 @@ export interface BackendCoursePackageResponse {
   id: string;
   title: string;
   category: BackendPackageCategory;
+  examCategory?: string | null;
   description: string | null;
   includedTestIds: string[];
+  includedTestSeriesIds?: string[] | null;
+  features?: string[] | null;
   duration: string | null;
+  expiryDate?: string | null;
+  thumbnailUrl?: string | null;
   originalPrice: number;
   discountedPrice: number;
   isFeatured: boolean;
@@ -1692,9 +1697,14 @@ export function mapBackendCoursePackageToFrontend(
     id: p.id,
     title: p.title,
     category: cat,
+    examCategory: p.examCategory ?? "",
     description: p.description ?? "",
     includedTestIds: p.includedTestIds ?? [],
+    includedTestSeriesIds: p.includedTestSeriesIds ?? [],
+    features: p.features ?? [],
     duration: p.duration ?? "",
+    expiryDate: p.expiryDate ?? "",
+    thumbnailUrl: p.thumbnailUrl ?? "",
     originalPrice: p.originalPrice,
     discountedPrice: p.discountedPrice,
     isFeatured: p.isFeatured,
@@ -1710,9 +1720,14 @@ function toBackendPackagePayload(p: CoursePackage) {
   return {
     title: p.title,
     category,
+    examCategory: p.examCategory?.trim() || null,
     description: p.description,
     includedTestIds: p.includedTestIds,
+    includedTestSeriesIds: p.includedTestSeriesIds ?? [],
+    features: (p.features ?? []).map((f) => f.trim()).filter(Boolean),
     duration: p.duration,
+    expiryDate: p.expiryDate?.trim() || null,
+    thumbnailUrl: p.thumbnailUrl?.trim() || null,
     originalPrice: p.originalPrice,
     discountedPrice: p.discountedPrice,
     isFeatured: p.isFeatured,

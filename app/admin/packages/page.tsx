@@ -3,12 +3,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Calendar,
   Check,
   Edit3,
   FileQuestion,
+  ImageIcon,
   IndianRupee,
+  Layers,
+  ListChecks,
   Package,
   PackagePlus,
+  Plus,
   Search,
   Sparkles,
   Trash2,
@@ -21,15 +26,30 @@ import type { CourseMainCategory, CoursePackage } from "@/lib/types/platform";
 
 const DURATION_PRESETS = ["1 Month", "3 Months", "6 Months", "1 Year", "Lifetime"];
 
+const FEATURE_SUGGESTIONS = [
+  "Latest Exam Pattern Mock Tests",
+  "Instant Solutions & Explanations",
+  "Performance & Accuracy Analytics",
+  "Sectional + Full-Length Papers",
+  "Unlimited Re-Attempts",
+];
+
 type TestFilterTab = "All" | "Engineering" | "Medical" | "Other" | "Selected";
 
 export default function AdminPackagesPage() {
-  const { packages, testPapers, upsertPackage, deletePackage } =
-    usePlatform();
+  const {
+    packages,
+    testPapers,
+    testSeries,
+    testCategories,
+    upsertPackage,
+    deletePackage,
+  } = usePlatform();
   const [editing, setEditing] = useState<CoursePackage | null>(null);
   const [deletingPkg, setDeletingPkg] = useState<CoursePackage | null>(null);
   const [testSearch, setTestSearch] = useState("");
   const [testFilter, setTestFilter] = useState<TestFilterTab>("All");
+  const [newFeature, setNewFeature] = useState("");
   const [formError, setFormError] = useState("");
 
   const isEditingExisting = Boolean(
@@ -51,17 +71,31 @@ export default function AdminPackagesPage() {
   const openModal = (pkg?: CoursePackage) => {
     setTestSearch("");
     setTestFilter("All");
+    setNewFeature("");
     setFormError("");
     setEditing(
       pkg
-        ? { ...pkg, includedTestIds: [...pkg.includedTestIds] }
+        ? {
+            ...pkg,
+            examCategory: pkg.examCategory ?? "",
+            includedTestIds: [...(pkg.includedTestIds ?? [])],
+            includedTestSeriesIds: [...(pkg.includedTestSeriesIds ?? [])],
+            features: [...(pkg.features ?? [])],
+            expiryDate: pkg.expiryDate ?? "",
+            thumbnailUrl: pkg.thumbnailUrl ?? "",
+          }
         : {
             id: `pkg-${Date.now()}`,
             title: "",
             category: "Engineering",
+            examCategory: "",
             description: "",
             includedTestIds: [],
+            includedTestSeriesIds: [],
+            features: [],
             duration: "6 Months",
+            expiryDate: "",
+            thumbnailUrl: "",
             originalPrice: 1499,
             discountedPrice: 999,
             isFeatured: true,
@@ -80,6 +114,57 @@ export default function AdminPackagesPage() {
         : [...editing.includedTestIds, testId],
     });
   };
+
+  const toggleTestSeriesId = (seriesId: string) => {
+    if (!editing) return;
+    const current = editing.includedTestSeriesIds ?? [];
+    const exists = current.includes(seriesId);
+    setEditing({
+      ...editing,
+      includedTestSeriesIds: exists
+        ? current.filter((id) => id !== seriesId)
+        : [...current, seriesId],
+    });
+  };
+
+  const addFeature = (raw?: string) => {
+    if (!editing) return;
+    const value = (raw ?? newFeature).trim();
+    if (!value) return;
+    const current = editing.features ?? [];
+    if (current.some((f) => f.toLowerCase() === value.toLowerCase())) {
+      setNewFeature("");
+      return;
+    }
+    setEditing({ ...editing, features: [...current, value] });
+    setNewFeature("");
+  };
+
+  const removeFeature = (index: number) => {
+    if (!editing) return;
+    setEditing({
+      ...editing,
+      features: (editing.features ?? []).filter((_, i) => i !== index),
+    });
+  };
+
+  const examCategoryOptions = useMemo(() => {
+    if (!editing) return [];
+    const pool =
+      editing.category === "All"
+        ? [
+            ...testCategories.Engineering,
+            ...testCategories.Medical,
+            ...testCategories.Other,
+          ]
+        : testCategories[editing.category] || [];
+    const merged = editing.examCategory?.trim()
+      ? [...pool, editing.examCategory.trim()]
+      : pool;
+    return Array.from(
+      new Map(merged.filter(Boolean).map((c) => [c.toLowerCase(), c])).values()
+    );
+  }, [editing, testCategories]);
 
   const filteredTests = useMemo(() => {
     const q = testSearch.trim().toLowerCase();
@@ -154,7 +239,12 @@ export default function AdminPackagesPage() {
     upsertPackage({
       ...editing,
       title: editing.title.trim(),
+      examCategory: editing.examCategory?.trim() || "",
       duration: editing.duration.trim() || "6 Months",
+      expiryDate: editing.expiryDate?.trim() || "",
+      thumbnailUrl: editing.thumbnailUrl?.trim() || "",
+      features: (editing.features ?? []).map((f) => f.trim()).filter(Boolean),
+      includedTestSeriesIds: editing.includedTestSeriesIds ?? [],
       description: editing.description.trim(),
     });
     setEditing(null);
@@ -208,7 +298,9 @@ export default function AdminPackagesPage() {
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
-                          {pkg.category} • {pkg.duration}
+                          {pkg.category}
+                          {pkg.examCategory ? ` • ${pkg.examCategory}` : ""} •{" "}
+                          {pkg.duration}
                         </span>
                         {pkg.isFeatured && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
@@ -250,6 +342,25 @@ export default function AdminPackagesPage() {
                         {pkg.includedTestIds.length}
                       </strong>{" "}
                       test paper{pkg.includedTestIds.length === 1 ? "" : "s"}
+                      {(pkg.includedTestSeriesIds?.length ?? 0) > 0 && (
+                        <>
+                          {" "}
+                          •{" "}
+                          <strong className="text-[#0B1C39]">
+                            {pkg.includedTestSeriesIds.length}
+                          </strong>{" "}
+                          series
+                        </>
+                      )}
+                      {pkg.expiryDate && (
+                        <>
+                          {" "}
+                          • Expires{" "}
+                          <strong className="text-[#0B1C39]">
+                            {pkg.expiryDate}
+                          </strong>
+                        </>
+                      )}
                     </p>
                   </div>
 
@@ -361,6 +472,7 @@ export default function AdminPackagesPage() {
                         setEditing({
                           ...editing,
                           category: e.target.value as CourseMainCategory | "All",
+                          examCategory: "",
                         })
                       }
                       className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none focus:ring-2 focus:ring-[#0D5EF4]/15"
@@ -372,6 +484,28 @@ export default function AdminPackagesPage() {
                     </select>
                   </div>
 
+                  <div>
+                    <label className="block text-xs font-bold text-[#0B1C39] mb-1.5">
+                      Sub-Category / Exam Tag
+                    </label>
+                    <select
+                      value={editing.examCategory ?? ""}
+                      onChange={(e) =>
+                        setEditing({ ...editing, examCategory: e.target.value })
+                      }
+                      className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none focus:ring-2 focus:ring-[#0D5EF4]/15"
+                    >
+                      <option value="">None / General</option>
+                      {examCategoryOptions.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-[#0B1C39] mb-1.5">
                       Validity / Duration
@@ -403,6 +537,49 @@ export default function AdminPackagesPage() {
                         </button>
                       ))}
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#0B1C39] mb-1.5 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-[#0D5EF4]" />
+                      <span>Expiry Date (Optional)</span>
+                    </label>
+                    <input
+                      type="date"
+                      value={editing.expiryDate ?? ""}
+                      onChange={(e) =>
+                        setEditing({ ...editing, expiryDate: e.target.value })
+                      }
+                      className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-3.5 py-2.5 text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none focus:ring-2 focus:ring-[#0D5EF4]/15"
+                    />
+                    <p className="mt-1.5 text-[11px] text-[#5C6B7F]">
+                      Optional fixed validity end date (e.g. exam day).
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0B1C39] mb-1.5 flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-[#0D5EF4]" />
+                    <span>Thumbnail URL (Optional)</span>
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="url"
+                      placeholder="https://example.com/package-banner.jpg"
+                      value={editing.thumbnailUrl ?? ""}
+                      onChange={(e) =>
+                        setEditing({ ...editing, thumbnailUrl: e.target.value })
+                      }
+                      className="flex-1 rounded-xl bg-[#F8FAFC] border border-slate-200 px-4 py-2.5 text-sm text-[#0B1C39] placeholder:text-slate-400 focus:bg-white focus:border-[#0D5EF4] focus:outline-none focus:ring-2 focus:ring-[#0D5EF4]/15"
+                    />
+                    {editing.thumbnailUrl?.trim() && (
+                      <img
+                        src={editing.thumbnailUrl.trim()}
+                        alt="Thumbnail preview"
+                        className="w-16 h-10 rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-100"
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -503,7 +680,143 @@ export default function AdminPackagesPage() {
                 </div>
               </div>
 
-              {/* Section 3: Searchable Test Papers Picker */}
+              {/* Section 3: Highlights / Feature Bullets */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <ListChecks className="w-4 h-4 text-[#0D5EF4]" />
+                  <span className="text-xs sm:text-sm font-bold text-[#0B1C39]">
+                    Highlights / Feature Bullets
+                  </span>
+                  <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
+                    {(editing.features ?? []).length}
+                  </span>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newFeature}
+                    onChange={(e) => setNewFeature(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addFeature();
+                      }
+                    }}
+                    placeholder="e.g., 10 Full-Length Mock Tests with Solutions"
+                    className="flex-1 rounded-xl bg-[#F8FAFC] border border-slate-200 px-3.5 py-2 text-xs sm:text-sm text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => addFeature()}
+                    className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[#EFF7FF] hover:bg-blue-100 text-[#0D5EF4] text-xs font-bold shrink-0 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {FEATURE_SUGGESTIONS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => addFeature(s)}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white border border-slate-200 text-[#5C6B7F] hover:border-[#0D5EF4] hover:text-[#0D5EF4] transition-colors"
+                    >
+                      + {s}
+                    </button>
+                  ))}
+                </div>
+
+                {(editing.features ?? []).length > 0 && (
+                  <ul className="space-y-1.5">
+                    {(editing.features ?? []).map((feat, idx) => (
+                      <li
+                        key={`${feat}-${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-[#F8FAFC] border border-slate-200 px-3.5 py-2 text-xs sm:text-sm"
+                      >
+                        <span className="flex items-center gap-2 text-[#0B1C39] font-medium min-w-0">
+                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="truncate">{feat}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeFeature(idx)}
+                          aria-label={`Remove ${feat}`}
+                          className="p-1 text-slate-400 hover:text-rose-600 shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Section 4: Included Test Series Bundles */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[#0D5EF4]" />
+                  <span className="text-xs sm:text-sm font-bold text-[#0B1C39]">
+                    Included Test Series Bundles
+                  </span>
+                  <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4]">
+                    {(editing.includedTestSeriesIds ?? []).length} selected
+                  </span>
+                </div>
+
+                {testSeries.length === 0 ? (
+                  <div className="rounded-xl bg-[#F8FAFC] border border-dashed border-slate-200 px-4 py-3 text-xs text-[#5C6B7F]">
+                    No Test Series bundles created yet. Create one under Tests &amp; Series to attach it here.
+                  </div>
+                ) : (
+                  <div className="max-h-40 overflow-y-auto clean-scrollbar rounded-2xl border border-slate-200 bg-[#FAFCFF] divide-y divide-slate-100">
+                    {testSeries.map((series) => {
+                      const checked = (
+                        editing.includedTestSeriesIds ?? []
+                      ).includes(series.id);
+                      return (
+                        <label
+                          key={series.id}
+                          className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer transition-colors ${
+                            checked ? "bg-[#EFF7FF]/75" : "hover:bg-white"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleTestSeriesId(series.id)}
+                            className="sr-only"
+                          />
+                          <span
+                            className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                              checked
+                                ? "bg-[#0D5EF4] border-[#0D5EF4] text-white"
+                                : "bg-white border-slate-300"
+                            }`}
+                          >
+                            {checked && <Check className="w-3.5 h-3.5" />}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs sm:text-sm font-semibold text-[#0B1C39] truncate">
+                              {series.title}
+                            </p>
+                            <p className="text-[11px] text-[#5C6B7F]">
+                              {series.category} • {series.testPaperIds.length} test(s)
+                            </p>
+                          </div>
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-900 text-white shrink-0">
+                            ₹{series.discountedPrice.toLocaleString("en-IN")}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Section 5: Searchable Test Papers Picker */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">

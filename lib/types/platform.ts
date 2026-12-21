@@ -102,9 +102,14 @@ export interface CoursePackage {
   id: string;
   title: string;
   category: CourseMainCategory | "All";
+  examCategory?: string;
   description: string;
   includedTestIds: string[];
+  includedTestSeriesIds: string[];
+  features: string[];
   duration: string;
+  expiryDate?: string;
+  thumbnailUrl?: string;
   originalPrice: number;
   discountedPrice: number;
   isFeatured: boolean;
