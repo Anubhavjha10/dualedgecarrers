@@ -153,16 +153,23 @@ export async function POST(request: NextRequest): Promise<Response> {
     );
   }
 
-  const existingKeys = new Set<string>();
+  const existingByKey = new Map<string, ExistingQuestionRow>();
   for (const existing of existingQuestions) {
     if (existing.questionText && normalizeQuestionText(existing.questionText)) {
-      existingKeys.add(
-        buildQuestionDuplicateKey(existing.questionText, existing.subject)
+      const key = buildQuestionDuplicateKey(
+        existing.questionText,
+        existing.subject
       );
+      if (!existingByKey.has(key)) {
+        existingByKey.set(key, existing);
+      }
     }
   }
 
+  const seenInCsvKeys = new Set<string>();
   const toInsert: IncomingQuestionPayload[] = [];
+  const existingQuestionIdSet = new Set<string>();
+  const matchedQuestionsMap = new Map<string, ExistingQuestionRow>();
   const skippedQuestions: Array<{ subject: string; questionText: string }> = [];
 
   for (const item of incomingItems) {
@@ -173,8 +180,21 @@ export async function POST(request: NextRequest): Promise<Response> {
 
     const subject = (item.subject || "General").trim();
     const dedupKey = buildQuestionDuplicateKey(qText, subject);
+    const existingMatch = existingByKey.get(dedupKey);
 
-    if (existingKeys.has(dedupKey)) {
+    if (existingMatch) {
+      skippedQuestions.push({
+        subject,
+        questionText: qText.trim(),
+      });
+      if (existingMatch.id) {
+        existingQuestionIdSet.add(existingMatch.id);
+        matchedQuestionsMap.set(existingMatch.id, existingMatch);
+      }
+      continue;
+    }
+
+    if (seenInCsvKeys.has(dedupKey)) {
       skippedQuestions.push({
         subject,
         questionText: qText.trim(),
@@ -182,8 +202,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       continue;
     }
 
-    // Reserve key so duplicates appearing within the same CSV are also skipped
-    existingKeys.add(dedupKey);
+    seenInCsvKeys.add(dedupKey);
     toInsert.push({
       ...item,
       subject,
@@ -193,8 +212,10 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   const totalRows = incomingItems.length;
+  const existingQuestionIds = Array.from(existingQuestionIdSet);
+  const matchedQuestions = Array.from(matchedQuestionsMap.values());
 
-  // All rows already exist in the question library: return clean summary with 0 writes
+  // All rows already exist in the question library: return matched IDs with 0 DB writes
   if (toInsert.length === 0) {
     return Response.json(
       wrapApiResponse(
@@ -202,10 +223,13 @@ export async function POST(request: NextRequest): Promise<Response> {
           totalRows,
           addedCount: 0,
           skippedCount: skippedQuestions.length,
+          reusedCount: existingQuestionIds.length,
           inserted: [],
+          existingQuestionIds,
+          matchedQuestions,
           skippedQuestions,
         },
-        `All ${skippedQuestions.length} question(s) already exist and were skipped.`
+        `All ${skippedQuestions.length} duplicate row(s) already exist in the library (${existingQuestionIds.length} existing question ID(s) reused).`
       )
     );
   }
@@ -269,10 +293,13 @@ export async function POST(request: NextRequest): Promise<Response> {
         totalRows,
         addedCount: insertedRecords.length,
         skippedCount: skippedQuestions.length,
+        reusedCount: existingQuestionIds.length,
         inserted: insertedRecords,
+        existingQuestionIds,
+        matchedQuestions,
         skippedQuestions,
       },
-      `Imported ${insertedRecords.length} new question(s); skipped ${skippedQuestions.length} duplicate(s).`
+      `Imported ${insertedRecords.length} new question(s); reused ${existingQuestionIds.length} existing library question(s) (${skippedQuestions.length} duplicate row(s) skipped).`
     )
   );
 }

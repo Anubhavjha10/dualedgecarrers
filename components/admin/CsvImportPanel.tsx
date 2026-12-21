@@ -21,6 +21,8 @@ export interface CsvImportSummary {
   totalRows: number;
   addedCount: number;
   skippedCount: number;
+  reusedCount?: number;
+  attachedCount?: number;
   skippedQuestions?: Array<{ subject: string; questionText: string }>;
 }
 
@@ -176,7 +178,13 @@ export default function CsvImportPanel({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              importSummary.attachedCount !== undefined
+                ? "sm:grid-cols-2 lg:grid-cols-4"
+                : "sm:grid-cols-3"
+            }`}
+          >
             <div className="rounded-xl bg-white border border-slate-200 px-3.5 py-2.5">
               <span className="text-[11px] font-semibold text-[#5C6B7F] block">
                 Total Rows in CSV
@@ -187,26 +195,49 @@ export default function CsvImportPanel({
             </div>
             <div className="rounded-xl bg-white border border-emerald-200 px-3.5 py-2.5">
               <span className="text-[11px] font-semibold text-emerald-700 block">
-                Newly Added Questions
+                Newly Added to Library
               </span>
               <span className="text-lg font-extrabold text-emerald-700">
                 {importSummary.addedCount}
               </span>
             </div>
-            <div className="rounded-xl bg-white border border-amber-200 px-3.5 py-2.5">
-              <span className="text-[11px] font-semibold text-amber-800 block">
-                Skipped Duplicates
-              </span>
-              <span className="text-lg font-extrabold text-amber-800">
-                {importSummary.skippedCount}
-              </span>
-            </div>
+            {importSummary.attachedCount !== undefined ? (
+              <>
+                <div className="rounded-xl bg-white border border-amber-200 px-3.5 py-2.5">
+                  <span className="text-[11px] font-semibold text-amber-800 block">
+                    Reused from Library
+                  </span>
+                  <span className="text-lg font-extrabold text-amber-800">
+                    {importSummary.reusedCount ?? importSummary.skippedCount}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-white border border-[#CFE3FF] px-3.5 py-2.5">
+                  <span className="text-[11px] font-semibold text-[#0D5EF4] block">
+                    Attached to Test Paper
+                  </span>
+                  <span className="text-lg font-extrabold text-[#0D5EF4]">
+                    {importSummary.attachedCount}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="rounded-xl bg-white border border-amber-200 px-3.5 py-2.5">
+                <span className="text-[11px] font-semibold text-amber-800 block">
+                  Skipped Duplicates
+                </span>
+                <span className="text-lg font-extrabold text-amber-800">
+                  {importSummary.skippedCount}
+                </span>
+              </div>
+            )}
           </div>
 
           {importSummary.skippedCount > 0 && (
             <div className="rounded-xl bg-white/90 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 space-y-1.5">
               <p className="font-semibold">
-                {importSummary.skippedCount} duplicate question(s) already existed in the question library and were skipped without modifying or deleting referenced records.
+                {importSummary.attachedCount !== undefined
+                  ? `${importSummary.reusedCount ?? importSummary.skippedCount} existing question(s) were reused from the library without creating duplicates or modifying referenced records.`
+                  : `${importSummary.skippedCount} duplicate question(s) already existed in the question library and were skipped without modifying or deleting referenced records.`}
               </p>
               {importSummary.skippedQuestions &&
                 importSummary.skippedQuestions.length > 0 && (

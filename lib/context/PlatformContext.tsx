@@ -133,7 +133,10 @@ export interface BulkImportQuestionsSummary {
   totalRows: number;
   addedCount: number;
   skippedCount: number;
+  reusedCount: number;
   inserted: TestQuestion[];
+  existingQuestionIds: string[];
+  matchedQuestions: TestQuestion[];
   skippedQuestions: Array<{ subject: string; questionText: string }>;
 }
 
@@ -1421,46 +1424,74 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         totalRows: 0,
         addedCount: 0,
         skippedCount: 0,
+        reusedCount: 0,
         inserted: [],
+        existingQuestionIds: [],
+        matchedQuestions: [],
         skippedQuestions: [],
       };
     }
 
     // If client bypasses Next.js proxy (NEXT_PUBLIC_DIRECT_API=true), enforce
-    // client-side duplicate skipping before posting insert-only questions.
+    // client-side duplicate matching and reuse existing library IDs.
     if (process.env.NEXT_PUBLIC_DIRECT_API === "true") {
-      const existingKeys = new Set<string>();
+      const existingByKey = new Map<string, TestQuestion>();
       for (const existing of questions) {
         if (existing.questionText && normalizeQuestionText(existing.questionText)) {
-          existingKeys.add(
-            buildQuestionDuplicateKey(existing.questionText, existing.subject)
+          const key = buildQuestionDuplicateKey(
+            existing.questionText,
+            existing.subject
           );
+          if (!existingByKey.has(key)) {
+            existingByKey.set(key, existing);
+          }
         }
       }
 
+      const seenInCsvKeys = new Set<string>();
       const toInsert: TestQuestion[] = [];
+      const existingIdSet = new Set<string>();
+      const matchedMap = new Map<string, TestQuestion>();
       const localSkipped: Array<{ subject: string; questionText: string }> = [];
 
       for (const q of newQuestions) {
         if (!normalizeQuestionText(q.questionText)) continue;
         const key = buildQuestionDuplicateKey(q.questionText, q.subject);
-        if (existingKeys.has(key)) {
+        const match = existingByKey.get(key);
+        if (match) {
+          localSkipped.push({
+            subject: q.subject,
+            questionText: q.questionText,
+          });
+          if (match.id) {
+            existingIdSet.add(match.id);
+            matchedMap.set(match.id, match);
+          }
+          continue;
+        }
+        if (seenInCsvKeys.has(key)) {
           localSkipped.push({
             subject: q.subject,
             questionText: q.questionText,
           });
           continue;
         }
-        existingKeys.add(key);
+        seenInCsvKeys.add(key);
         toInsert.push(q);
       }
+
+      const localReusedIds = Array.from(existingIdSet);
+      const localMatched = Array.from(matchedMap.values());
 
       if (toInsert.length === 0) {
         return {
           totalRows: newQuestions.length,
           addedCount: 0,
           skippedCount: localSkipped.length,
+          reusedCount: localReusedIds.length,
           inserted: [],
+          existingQuestionIds: localReusedIds,
+          matchedQuestions: localMatched,
           skippedQuestions: localSkipped,
         };
       }
@@ -1473,30 +1504,60 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         ...prev.filter((q) => !mappedIds.has(q.id)),
       ]);
       const allSkipped = [...localSkipped, ...(res.skippedQuestions ?? [])];
+      const combinedReusedIds = Array.from(
+        new Set([...localReusedIds, ...(res.existingQuestionIds ?? [])])
+      );
+      const combinedMatched = [
+        ...localMatched,
+        ...(res.matchedQuestions ?? []).map(mapBackendQuestionToFrontend),
+      ];
       return {
         totalRows: newQuestions.length,
         addedCount: mapped.length,
         skippedCount: allSkipped.length,
+        reusedCount: combinedReusedIds.length,
         inserted: mapped,
+        existingQuestionIds: combinedReusedIds,
+        matchedQuestions: combinedMatched,
         skippedQuestions: allSkipped,
       };
     }
 
     const res = await bulkImportQuestionsWithSummaryApi(newQuestions);
-    const mapped = res.inserted.map(mapBackendQuestionToFrontend);
-    if (mapped.length > 0) {
-      const mappedIds = new Set(mapped.map((m) => m.id));
-      setQuestions((prev) => [
-        ...mapped,
-        ...prev.filter((q) => !mappedIds.has(q.id)),
-      ]);
+    const mappedInserted = res.inserted.map(mapBackendQuestionToFrontend);
+    const mappedMatched = (res.matchedQuestions ?? []).map(
+      mapBackendQuestionToFrontend
+    );
+
+    if (mappedInserted.length > 0 || mappedMatched.length > 0) {
+      setQuestions((prev) => {
+        const prevMap = new Map(prev.map((q) => [q.id, q]));
+        const missingMatched = mappedMatched.filter((m) => !prevMap.has(m.id));
+        const insertedIds = new Set(mappedInserted.map((m) => m.id));
+        return [
+          ...mappedInserted,
+          ...missingMatched,
+          ...prev.filter((q) => !insertedIds.has(q.id)),
+        ];
+      });
     }
+
+    const existingQuestionIds = Array.from(
+      new Set(
+        (res.existingQuestionIds ?? []).length > 0
+          ? (res.existingQuestionIds ?? [])
+          : mappedMatched.map((m) => m.id)
+      )
+    );
 
     return {
       totalRows: res.totalRows,
-      addedCount: mapped.length,
+      addedCount: mappedInserted.length,
       skippedCount: res.skippedCount,
-      inserted: mapped,
+      reusedCount: res.reusedCount ?? existingQuestionIds.length,
+      inserted: mappedInserted,
+      existingQuestionIds,
+      matchedQuestions: mappedMatched,
       skippedQuestions: res.skippedQuestions ?? [],
     };
   };

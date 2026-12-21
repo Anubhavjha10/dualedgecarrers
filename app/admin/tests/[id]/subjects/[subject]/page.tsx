@@ -513,28 +513,48 @@ export default function AdminSubjectQuestionsPage() {
               const summary =
                 await bulkImportQuestionsWithSummaryAsync(normalized);
               const newIds = summary.inserted.map((item) => item.id);
-              if (newIds.length > 0) {
-                const nextIds = Array.from(new Set([...questionIds, ...newIds]));
+              const reusedIds = summary.existingQuestionIds;
+              const candidateIds = Array.from(
+                new Set([...newIds, ...reusedIds])
+              );
+              const existingOnPaperSet = new Set(questionIds);
+              const idsToAttach = candidateIds.filter(
+                (id) => !existingOnPaperSet.has(id)
+              );
+              const nextIds = [...questionIds, ...idsToAttach];
+
+              if (idsToAttach.length > 0) {
                 setQuestionIds(nextIds);
-                const extraMarks = summary.inserted.reduce(
-                  (s, item) => s + (item.marks || 0),
+                const marksLookup = new Map<string, TestQuestion>();
+                for (const q of allPaperQuestions) marksLookup.set(q.id, q);
+                for (const q of questions) marksLookup.set(q.id, q);
+                for (const q of summary.matchedQuestions) marksLookup.set(q.id, q);
+                for (const q of summary.inserted) marksLookup.set(q.id, q);
+
+                const totalMarks = nextIds.reduce(
+                  (sum, id) => sum + (marksLookup.get(id)?.marks || 0),
                   0
                 );
+
                 await upsertTestPaperAsync({
                   ...paper,
                   subject: serializeSubjectList(subjectsList) || paper.subject,
                   questionIds: nextIds,
                   totalQuestions: nextIds.length,
-                  maxMarks:
-                    allPaperQuestions.reduce((s, item) => s + (item.marks || 0), 0) +
-                    extraMarks,
+                  maxMarks: totalMarks,
                 });
               }
+
               setBanner({
                 type: "success",
-                text: `CSV Import Complete for ${activeSubject} — Total: ${summary.totalRows} • Added: ${summary.addedCount} • Skipped Duplicates: ${summary.skippedCount}.`,
+                text: `CSV Import Complete for ${activeSubject} — Total Rows: ${summary.totalRows} • Added to Library: ${summary.addedCount} • Reused from Library: ${reusedIds.length} • Attached to Paper: ${idsToAttach.length}.`,
               });
-              return summary;
+
+              return {
+                ...summary,
+                reusedCount: reusedIds.length,
+                attachedCount: idsToAttach.length,
+              };
             }}
           />
         )}
