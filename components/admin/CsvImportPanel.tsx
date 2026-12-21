@@ -17,11 +17,20 @@ import {
   parseQuestionCsv,
 } from "@/lib/utils/question-csv";
 
+export interface CsvImportSummary {
+  totalRows: number;
+  addedCount: number;
+  skippedCount: number;
+  reusedCount?: number;
+  attachedCount?: number;
+  skippedQuestions?: Array<{ subject: string; questionText: string }>;
+}
+
 interface CsvImportPanelProps {
   actionLabel?: string;
   defaultSubject?: string;
   forceSubject?: boolean;
-  onImport: (questions: TestQuestion[]) => Promise<void> | void;
+  onImport: (questions: TestQuestion[]) => Promise<CsvImportSummary | void> | CsvImportSummary | void;
   onClose: () => void;
 }
 
@@ -35,6 +44,9 @@ export default function CsvImportPanel({
   const [csvText, setCsvText] = useState("");
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState("");
+  const [importSummary, setImportSummary] = useState<CsvImportSummary | null>(
+    null
+  );
 
   const parsed = useMemo(() => {
     const raw = parseQuestionCsv(csvText);
@@ -58,6 +70,7 @@ export default function CsvImportPanel({
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
+        setImportSummary(null);
         setCsvText(reader.result);
       }
     };
@@ -68,9 +81,14 @@ export default function CsvImportPanel({
   const handleConfirmImport = async () => {
     if (parsed.valid.length === 0) return;
     setError("");
+    setImportSummary(null);
     setImporting(true);
     try {
-      await onImport(parsed.valid);
+      const summary = await onImport(parsed.valid);
+      if (summary) {
+        setImportSummary(summary);
+        setCsvText("");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed.");
     } finally {
@@ -119,7 +137,7 @@ export default function CsvImportPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#FAFCFF] border border-slate-200 px-4 py-3 text-xs">
         <code className="text-[#5C6B7F] break-all">
-          Subject,Topic,Difficulty,Question,OptA,OptB,OptC,OptD,CorrectIdx(0-3),Explanation,Marks,NegMarks
+          Subject,Topic,Difficulty,Question,OptA,OptB,OptC,OptD,CorrectIdx(0-3),Explanation,ImageURL,Marks,NegMarks
         </code>
         <label className="inline-flex items-center gap-1.5 bg-white border border-slate-200 hover:border-[#0D5EF4] text-[#0B1C39] font-bold px-3.5 py-1.5 rounded-full cursor-pointer shrink-0">
           <Upload className="w-3.5 h-3.5 text-[#0D5EF4]" />
@@ -136,10 +154,108 @@ export default function CsvImportPanel({
       <textarea
         rows={5}
         value={csvText}
-        onChange={(e) => setCsvText(e.target.value)}
+        onChange={(e) => {
+          setImportSummary(null);
+          setCsvText(e.target.value);
+        }}
         placeholder="Paste CSV rows here or upload a .csv file above..."
         className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 p-3 text-xs font-mono text-[#0B1C39] focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
       />
+
+      {importSummary && (
+        <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-emerald-950">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>CSV Import Summary</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setImportSummary(null)}
+              className="text-xs font-bold text-[#0D5EF4] hover:underline"
+            >
+              Import Another CSV
+            </button>
+          </div>
+
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              importSummary.attachedCount !== undefined
+                ? "sm:grid-cols-2 lg:grid-cols-4"
+                : "sm:grid-cols-3"
+            }`}
+          >
+            <div className="rounded-xl bg-white border border-slate-200 px-3.5 py-2.5">
+              <span className="text-[11px] font-semibold text-[#5C6B7F] block">
+                Total Rows in CSV
+              </span>
+              <span className="text-lg font-extrabold text-[#0B1C39]">
+                {importSummary.totalRows}
+              </span>
+            </div>
+            <div className="rounded-xl bg-white border border-emerald-200 px-3.5 py-2.5">
+              <span className="text-[11px] font-semibold text-emerald-700 block">
+                Newly Added to Library
+              </span>
+              <span className="text-lg font-extrabold text-emerald-700">
+                {importSummary.addedCount}
+              </span>
+            </div>
+            {importSummary.attachedCount !== undefined ? (
+              <>
+                <div className="rounded-xl bg-white border border-amber-200 px-3.5 py-2.5">
+                  <span className="text-[11px] font-semibold text-amber-800 block">
+                    Reused from Library
+                  </span>
+                  <span className="text-lg font-extrabold text-amber-800">
+                    {importSummary.reusedCount ?? importSummary.skippedCount}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-white border border-[#CFE3FF] px-3.5 py-2.5">
+                  <span className="text-[11px] font-semibold text-[#0D5EF4] block">
+                    Attached to Test Paper
+                  </span>
+                  <span className="text-lg font-extrabold text-[#0D5EF4]">
+                    {importSummary.attachedCount}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="rounded-xl bg-white border border-amber-200 px-3.5 py-2.5">
+                <span className="text-[11px] font-semibold text-amber-800 block">
+                  Skipped Duplicates
+                </span>
+                <span className="text-lg font-extrabold text-amber-800">
+                  {importSummary.skippedCount}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {importSummary.skippedCount > 0 && (
+            <div className="rounded-xl bg-white/90 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 space-y-1.5">
+              <p className="font-semibold">
+                {importSummary.attachedCount !== undefined
+                  ? `${importSummary.reusedCount ?? importSummary.skippedCount} existing question(s) were reused from the library without creating duplicates or modifying referenced records.`
+                  : `${importSummary.skippedCount} duplicate question(s) already existed in the question library and were skipped without modifying or deleting referenced records.`}
+              </p>
+              {importSummary.skippedQuestions &&
+                importSummary.skippedQuestions.length > 0 && (
+                  <ul className="max-h-24 overflow-y-auto clean-scrollbar space-y-0.5 text-[11px] text-[#5C6B7F] list-disc pl-4">
+                    {importSummary.skippedQuestions.slice(0, 10).map((sq, i) => (
+                      <li key={i} className="truncate">
+                        <strong className="text-[#0B1C39]">
+                          [{sq.subject}]
+                        </strong>{" "}
+                        {sq.questionText}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </div>
+          )}
+        </div>
+      )}
 
       {csvText.trim() && (
         <div className="space-y-2">
@@ -183,8 +299,21 @@ export default function CsvImportPanel({
                       <td className="py-2 px-3 font-semibold text-[#0D5EF4] whitespace-nowrap">
                         {q.subject}
                       </td>
-                      <td className="py-2 px-3 text-[#0B1C39] max-w-xs">
+                      <td className="py-2 px-3 text-[#0B1C39] max-w-xs space-y-1.5">
                         <MathText text={q.questionText} />
+                        {q.questionImage && (
+                          <div className="flex items-center gap-2">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={q.questionImage}
+                              alt="Question preview"
+                              className="h-10 w-auto rounded border border-slate-200 bg-slate-50 object-contain"
+                            />
+                            <span className="text-[11px] text-[#5C6B7F] truncate max-w-[160px]">
+                              {q.questionImage}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-2 px-3 font-bold">
                         {String.fromCharCode(65 + q.correctOptionIndex)}
@@ -213,7 +342,7 @@ export default function CsvImportPanel({
           onClick={onClose}
           className="px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#0B1C39]"
         >
-          Cancel
+          {importSummary ? "Done" : "Cancel"}
         </button>
         <button
           type="button"

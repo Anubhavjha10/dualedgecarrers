@@ -23,6 +23,11 @@ import type {
   WebsiteContentConfig,
 } from "@/lib/types/platform";
 import {
+  buildQuestionDuplicateKey,
+  normalizeQuestionText,
+} from "@/lib/utils/question-csv";
+import type { BackendTestQuestionResponse } from "@/lib/services/platform-api";
+import {
   loadResultSecurityArchive,
   saveResultSecurityMetadata,
 } from "@/lib/services/exam-security";
@@ -84,7 +89,7 @@ import {
   updateEnquiryStatusApi,
   updateUserStatusApi,
   upsertStudentProfileByUserIdApi,
-  bulkImportQuestionsApi,
+  bulkImportQuestionsWithSummaryApi,
   createQuestionApi,
   createTestPaperApi,
   createTestSeriesApi,
@@ -118,6 +123,17 @@ import {
   mapCourseMainCategoryFromBackend,
   updateCoursePackageApi,
 } from "@/lib/services/platform-api";
+
+export interface BulkImportQuestionsSummary {
+  totalRows: number;
+  addedCount: number;
+  skippedCount: number;
+  reusedCount: number;
+  inserted: TestQuestion[];
+  existingQuestionIds: string[];
+  matchedQuestions: TestQuestion[];
+  skippedQuestions: Array<{ subject: string; questionText: string }>;
+}
 
 interface PlatformContextValue {
   // Auth (Spring Security JWT + Refresh Token)
@@ -256,8 +272,16 @@ interface PlatformContextValue {
   bulkImportQuestionsAsync: (
     newQuestions: TestQuestion[]
   ) => Promise<TestQuestion[]>;
+  bulkImportQuestionsWithSummaryAsync: (
+    newQuestions: TestQuestion[]
+  ) => Promise<BulkImportQuestionsSummary>;
+  refreshQuestionsAsync: () => Promise<BackendTestQuestionResponse[]>;
+  refreshTestsStudioSectionAsync: (
+    scope: "all" | "papers" | "series" | "questions" | "categories"
+  ) => Promise<void>;
   testSeries: TestSeriesBundle[];
   upsertTestSeries: (bundle: TestSeriesBundle) => void;
+  upsertTestSeriesAsync: (bundle: TestSeriesBundle) => Promise<TestSeriesBundle>;
   results: TestResult[];
   submitTestAttempt: (payload: {
     testPaperId: string;
@@ -1338,44 +1362,263 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const refreshQuestionsAsync = useCallback(async (): Promise<
+    BackendTestQuestionResponse[]
+  > => {
+    const raw = await getQuestionsApi();
+    setQuestions(raw.map(mapBackendQuestionToFrontend));
+    return raw;
+  }, []);
+
+  const refreshTestsStudioSectionAsync = useCallback(
+    async (
+      scope: "all" | "papers" | "series" | "questions" | "categories"
+    ): Promise<void> => {
+      const fetchPapers = async () => {
+        const rawPapers = await getTestPapersApi(true);
+        const mappedPapers = rawPapers.map(mapBackendTestPaperToFrontend);
+        setTestPapers(mappedPapers);
+        setTestCategories((prev) => {
+          const next = {
+            Engineering: [...prev.Engineering],
+            Medical: [...prev.Medical],
+            Other: [...prev.Other],
+          };
+          for (const p of mappedPapers) {
+            const cat = p.examCategory.trim();
+            if (cat && !next[p.mainCategory].includes(cat)) {
+              next[p.mainCategory].push(cat);
+            }
+          }
+          return next;
+        });
+      };
+
+      const fetchSeries = async () => {
+        const rawSeries = await getTestSeriesApi(true);
+        setTestSeries(rawSeries.map(mapBackendTestSeriesToFrontend));
+      };
+
+      const fetchSubCategories = async () => {
+        const subCats = await getCourseSubCategoriesApi();
+        setCourseSubCategoryItems(subCats);
+        setCourseSubCategories(mapBackendSubCategoriesToRecord(subCats));
+      };
+
+      if (scope === "papers") {
+        await fetchPapers();
+        return;
+      }
+      if (scope === "series") {
+        await Promise.all([fetchSeries(), fetchPapers()]);
+        return;
+      }
+      if (scope === "questions") {
+        await refreshQuestionsAsync();
+        return;
+      }
+      if (scope === "categories") {
+        await Promise.all([fetchPapers(), fetchSubCategories()]);
+        return;
+      }
+
+      const settled = await Promise.allSettled([
+        fetchPapers(),
+        fetchSeries(),
+        refreshQuestionsAsync(),
+        fetchSubCategories(),
+      ]);
+      const firstRejected = settled.find(
+        (res): res is PromiseRejectedResult => res.status === "rejected"
+      );
+      if (firstRejected) {
+        throw firstRejected.reason instanceof Error
+          ? firstRejected.reason
+          : new Error("Failed to sync Test & Series data from server.");
+      }
+    },
+    [refreshQuestionsAsync]
+  );
+
+  const bulkImportQuestionsWithSummaryAsync = async (
+    newQuestions: TestQuestion[]
+  ): Promise<BulkImportQuestionsSummary> => {
+    if (newQuestions.length === 0) {
+      return {
+        totalRows: 0,
+        addedCount: 0,
+        skippedCount: 0,
+        reusedCount: 0,
+        inserted: [],
+        existingQuestionIds: [],
+        matchedQuestions: [],
+        skippedQuestions: [],
+      };
+    }
+
+    // If client bypasses Next.js proxy (NEXT_PUBLIC_DIRECT_API=true), enforce
+    // client-side duplicate matching and reuse existing library IDs.
+    if (process.env.NEXT_PUBLIC_DIRECT_API === "true") {
+      const existingByKey = new Map<string, TestQuestion>();
+      for (const existing of questions) {
+        if (existing.questionText && normalizeQuestionText(existing.questionText)) {
+          const key = buildQuestionDuplicateKey(
+            existing.questionText,
+            existing.subject
+          );
+          if (!existingByKey.has(key)) {
+            existingByKey.set(key, existing);
+          }
+        }
+      }
+
+      const seenInCsvKeys = new Set<string>();
+      const toInsert: TestQuestion[] = [];
+      const existingIdSet = new Set<string>();
+      const matchedMap = new Map<string, TestQuestion>();
+      const localSkipped: Array<{ subject: string; questionText: string }> = [];
+
+      for (const q of newQuestions) {
+        if (!normalizeQuestionText(q.questionText)) continue;
+        const key = buildQuestionDuplicateKey(q.questionText, q.subject);
+        const match = existingByKey.get(key);
+        if (match) {
+          localSkipped.push({
+            subject: q.subject,
+            questionText: q.questionText,
+          });
+          if (match.id) {
+            existingIdSet.add(match.id);
+            matchedMap.set(match.id, match);
+          }
+          continue;
+        }
+        if (seenInCsvKeys.has(key)) {
+          localSkipped.push({
+            subject: q.subject,
+            questionText: q.questionText,
+          });
+          continue;
+        }
+        seenInCsvKeys.add(key);
+        toInsert.push(q);
+      }
+
+      const localReusedIds = Array.from(existingIdSet);
+      const localMatched = Array.from(matchedMap.values());
+
+      if (toInsert.length === 0) {
+        return {
+          totalRows: newQuestions.length,
+          addedCount: 0,
+          skippedCount: localSkipped.length,
+          reusedCount: localReusedIds.length,
+          inserted: [],
+          existingQuestionIds: localReusedIds,
+          matchedQuestions: localMatched,
+          skippedQuestions: localSkipped,
+        };
+      }
+
+      const res = await bulkImportQuestionsWithSummaryApi(toInsert);
+      const mapped = res.inserted.map(mapBackendQuestionToFrontend);
+      const mappedIds = new Set(mapped.map((m) => m.id));
+      setQuestions((prev) => [
+        ...mapped,
+        ...prev.filter((q) => !mappedIds.has(q.id)),
+      ]);
+      const allSkipped = [...localSkipped, ...(res.skippedQuestions ?? [])];
+      const combinedReusedIds = Array.from(
+        new Set([...localReusedIds, ...(res.existingQuestionIds ?? [])])
+      );
+      const combinedMatched = [
+        ...localMatched,
+        ...(res.matchedQuestions ?? []).map(mapBackendQuestionToFrontend),
+      ];
+      return {
+        totalRows: newQuestions.length,
+        addedCount: mapped.length,
+        skippedCount: allSkipped.length,
+        reusedCount: combinedReusedIds.length,
+        inserted: mapped,
+        existingQuestionIds: combinedReusedIds,
+        matchedQuestions: combinedMatched,
+        skippedQuestions: allSkipped,
+      };
+    }
+
+    const res = await bulkImportQuestionsWithSummaryApi(newQuestions);
+    const mappedInserted = res.inserted.map(mapBackendQuestionToFrontend);
+    const mappedMatched = (res.matchedQuestions ?? []).map(
+      mapBackendQuestionToFrontend
+    );
+
+    if (mappedInserted.length > 0 || mappedMatched.length > 0) {
+      setQuestions((prev) => {
+        const prevMap = new Map(prev.map((q) => [q.id, q]));
+        const missingMatched = mappedMatched.filter((m) => !prevMap.has(m.id));
+        const insertedIds = new Set(mappedInserted.map((m) => m.id));
+        return [
+          ...mappedInserted,
+          ...missingMatched,
+          ...prev.filter((q) => !insertedIds.has(q.id)),
+        ];
+      });
+    }
+
+    const existingQuestionIds = Array.from(
+      new Set(
+        (res.existingQuestionIds ?? []).length > 0
+          ? (res.existingQuestionIds ?? [])
+          : mappedMatched.map((m) => m.id)
+      )
+    );
+
+    return {
+      totalRows: res.totalRows,
+      addedCount: mappedInserted.length,
+      skippedCount: res.skippedCount,
+      reusedCount: res.reusedCount ?? existingQuestionIds.length,
+      inserted: mappedInserted,
+      existingQuestionIds,
+      matchedQuestions: mappedMatched,
+      skippedQuestions: res.skippedQuestions ?? [],
+    };
+  };
+
   const bulkImportQuestionsAsync = async (
     newQuestions: TestQuestion[]
   ): Promise<TestQuestion[]> => {
-    if (newQuestions.length === 0) return [];
-    setQuestions((prev) => [...newQuestions, ...prev]);
-    const savedList = await bulkImportQuestionsApi(newQuestions);
-    const mapped = savedList.map(mapBackendQuestionToFrontend);
-    const tempIds = new Set(newQuestions.map((n) => n.id));
-    setQuestions((prev) => [
-      ...mapped,
-      ...prev.filter((q) => !tempIds.has(q.id)),
-    ]);
-    return mapped;
+    const summary = await bulkImportQuestionsWithSummaryAsync(newQuestions);
+    return summary.inserted;
   };
 
   const bulkImportQuestions = (newQuestions: TestQuestion[]) => {
     void bulkImportQuestionsAsync(newQuestions).catch(() => {});
   };
 
-  const upsertTestSeries = (bundle: TestSeriesBundle) => {
+  const upsertTestSeriesAsync = async (
+    bundle: TestSeriesBundle
+  ): Promise<TestSeriesBundle> => {
     const isUuid = UUID_REGEX.test(bundle.id);
     setTestSeries((prev) => {
       const exists = prev.some((b) => b.id === bundle.id);
       if (exists) return prev.map((b) => (b.id === bundle.id ? bundle : b));
       return [bundle, ...prev];
     });
-    const req = isUuid
+    const saved = await (isUuid
       ? updateTestSeriesApi(bundle.id, bundle)
-      : createTestSeriesApi(bundle);
-    void req
-      .then((saved) => {
-        const mapped = mapBackendTestSeriesToFrontend(saved);
-        setTestSeries((prev) => [
-          mapped,
-          ...prev.filter((b) => b.id !== bundle.id && b.id !== mapped.id),
-        ]);
-      })
-      .catch(() => {});
+      : createTestSeriesApi(bundle));
+    const mapped = mapBackendTestSeriesToFrontend(saved);
+    setTestSeries((prev) => [
+      mapped,
+      ...prev.filter((b) => b.id !== bundle.id && b.id !== mapped.id),
+    ]);
+    return mapped;
+  };
+
+  const upsertTestSeries = (bundle: TestSeriesBundle) => {
+    void upsertTestSeriesAsync(bundle).catch(() => {});
   };
 
   const submitTestAttempt: PlatformContextValue["submitTestAttempt"] = async ({
@@ -1916,8 +2159,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         deleteQuestion,
         bulkImportQuestions,
         bulkImportQuestionsAsync,
+        bulkImportQuestionsWithSummaryAsync,
+        refreshQuestionsAsync,
+        refreshTestsStudioSectionAsync,
         testSeries,
         upsertTestSeries,
+        upsertTestSeriesAsync,
         results,
         submitTestAttempt,
         isItemPurchased,

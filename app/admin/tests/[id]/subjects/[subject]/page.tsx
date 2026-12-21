@@ -19,6 +19,7 @@ import {
   Plus,
   Save,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -28,6 +29,8 @@ import EmptyState from "@/components/ui/EmptyState";
 import MathText from "@/components/ui/MathText";
 import QuestionEditorCard from "@/components/admin/QuestionEditorCard";
 import CsvImportPanel from "@/components/admin/CsvImportPanel";
+import AutoPaperGeneratorModal from "@/components/admin/AutoPaperGeneratorModal";
+import { recordAutoGenHistory } from "@/lib/utils/auto-paper-generator";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type { TestPaper, TestQuestion } from "@/lib/types/platform";
 import {
@@ -45,7 +48,7 @@ export default function AdminSubjectQuestionsPage() {
     questions,
     upsertTestPaperAsync,
     upsertQuestionAsync,
-    bulkImportQuestionsAsync,
+    bulkImportQuestionsWithSummaryAsync,
   } = usePlatform();
 
   const paperId = decodeURIComponent(params.id ?? "");
@@ -77,6 +80,7 @@ export default function AdminSubjectQuestionsPage() {
   );
   const [libSearch, setLibSearch] = useState("");
   const [showAllSubjectsInLib, setShowAllSubjectsInLib] = useState(false);
+  const [showAutoGeneratorModal, setShowAutoGeneratorModal] = useState(false);
 
   const [savingPaper, setSavingPaper] = useState(false);
   const [banner, setBanner] = useState<{
@@ -510,28 +514,51 @@ export default function AdminSubjectQuestionsPage() {
                 ...q,
                 subject: activeSubject,
               }));
-              const savedList = await bulkImportQuestionsAsync(normalized);
-              const newIds = savedList.map((item) => item.id);
-              const nextIds = Array.from(new Set([...questionIds, ...newIds]));
-              setQuestionIds(nextIds);
-              const extraMarks = savedList.reduce(
-                (s, item) => s + (item.marks || 0),
-                0
+              const summary =
+                await bulkImportQuestionsWithSummaryAsync(normalized);
+              const newIds = summary.inserted.map((item) => item.id);
+              const reusedIds = summary.existingQuestionIds;
+              const candidateIds = Array.from(
+                new Set([...newIds, ...reusedIds])
               );
-              await upsertTestPaperAsync({
-                ...paper,
-                subject: serializeSubjectList(subjectsList) || paper.subject,
-                questionIds: nextIds,
-                totalQuestions: nextIds.length,
-                maxMarks:
-                  allPaperQuestions.reduce((s, item) => s + (item.marks || 0), 0) +
-                  extraMarks,
-              });
-              setMode("none");
+              const existingOnPaperSet = new Set(questionIds);
+              const idsToAttach = candidateIds.filter(
+                (id) => !existingOnPaperSet.has(id)
+              );
+              const nextIds = [...questionIds, ...idsToAttach];
+
+              if (idsToAttach.length > 0) {
+                setQuestionIds(nextIds);
+                const marksLookup = new Map<string, TestQuestion>();
+                for (const q of allPaperQuestions) marksLookup.set(q.id, q);
+                for (const q of questions) marksLookup.set(q.id, q);
+                for (const q of summary.matchedQuestions) marksLookup.set(q.id, q);
+                for (const q of summary.inserted) marksLookup.set(q.id, q);
+
+                const totalMarks = nextIds.reduce(
+                  (sum, id) => sum + (marksLookup.get(id)?.marks || 0),
+                  0
+                );
+
+                await upsertTestPaperAsync({
+                  ...paper,
+                  subject: serializeSubjectList(subjectsList) || paper.subject,
+                  questionIds: nextIds,
+                  totalQuestions: nextIds.length,
+                  maxMarks: totalMarks,
+                });
+              }
+
               setBanner({
                 type: "success",
-                text: `Imported ${savedList.length} question(s) into ${activeSubject}.`,
+                text: `CSV Import Complete for ${activeSubject} — Total Rows: ${summary.totalRows} • Added to Library: ${summary.addedCount} • Reused from Library: ${reusedIds.length} • Attached to Paper: ${idsToAttach.length}.`,
               });
+
+              return {
+                ...summary,
+                reusedCount: reusedIds.length,
+                attachedCount: idsToAttach.length,
+              };
             }}
           />
         )}
@@ -548,13 +575,23 @@ export default function AdminSubjectQuestionsPage() {
                   Select existing questions to attach/detach, then save changes.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setMode("none")}
-                className="p-1.5 rounded-full text-slate-400 hover:bg-slate-100 hover:text-[#0B1C39]"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAutoGeneratorModal(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white px-3.5 py-2 rounded-full shadow-xs transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Automatic Generate Paper</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("none")}
+                  className="p-1.5 rounded-full text-slate-400 hover:bg-slate-100 hover:text-[#0B1C39]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -639,6 +676,59 @@ export default function AdminSubjectQuestionsPage() {
               </button>
             </div>
           </div>
+        )}
+
+        {showAutoGeneratorModal && (
+          <AutoPaperGeneratorModal
+            paper={paper}
+            activeSubject={activeSubject}
+            currentQuestionIds={questionIds}
+            onClose={() => setShowAutoGeneratorModal(false)}
+            onConfirm={async (result, { allowPartialDraft }) => {
+              const existingSet = new Set(questionIds);
+              const uniqueNewIds = result.selectedQuestionIds.filter(
+                (id) => !existingSet.has(id)
+              );
+              const nextIds = [...questionIds, ...uniqueNewIds];
+
+              const marksLookup = new Map<string, TestQuestion>();
+              for (const q of allPaperQuestions) marksLookup.set(q.id, q);
+              for (const q of questions) marksLookup.set(q.id, q);
+              for (const q of result.selectedQuestions) marksLookup.set(q.id, q);
+
+              const totalMarks = nextIds.reduce(
+                (sum, id) => sum + (marksLookup.get(id)?.marks || 0),
+                0
+              );
+
+              await upsertTestPaperAsync({
+                ...paper,
+                subject: serializeSubjectList(subjectsList) || paper.subject,
+                questionIds: nextIds,
+                totalQuestions: nextIds.length,
+                maxMarks: totalMarks,
+                isPublished:
+                  result.isComplete && !allowPartialDraft
+                    ? paper.isPublished
+                    : false,
+              });
+
+              recordAutoGenHistory(
+                paper.id,
+                activeSubject,
+                result.selectedQuestionIds
+              );
+              setQuestionIds(nextIds);
+              setShowAutoGeneratorModal(false);
+              setMode("none");
+              setBanner({
+                type: "success",
+                text: result.isComplete
+                  ? `Automatically added ${uniqueNewIds.length} ${activeSubject} questions (Preferred: ${paper.difficulty} — ${result.difficultyBreakdown.Easy} Easy, ${result.difficultyBreakdown.Moderate} Moderate, ${result.difficultyBreakdown.Hard} Hard).`
+                  : `Attached partial draft selection (${uniqueNewIds.length}/${result.totalRequired} ${activeSubject} questions). Paper kept unpublished until remaining questions are added.`,
+              });
+            }}
+          />
         )}
 
         {/* Subject Question Cards List */}
@@ -737,6 +827,17 @@ export default function AdminSubjectQuestionsPage() {
                   <p className="text-sm font-bold text-[#0B1C39] leading-relaxed">
                     <MathText text={q.questionText} />
                   </p>
+
+                  {q.questionImage && (
+                    <div className="rounded-xl border border-slate-200 overflow-hidden max-w-sm bg-slate-50 p-2">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={q.questionImage}
+                        alt="Question diagram"
+                        className="max-h-48 w-auto mx-auto rounded"
+                      />
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {q.options.map((opt, optIdx) => {
