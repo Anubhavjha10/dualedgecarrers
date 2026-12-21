@@ -27,6 +27,7 @@ import {
   buildQuestionDuplicateKey,
   normalizeQuestionText,
 } from "@/lib/utils/question-csv";
+import type { BackendTestQuestionResponse } from "@/lib/services/platform-api";
 import {
   loadResultSecurityArchive,
   saveResultSecurityMetadata,
@@ -285,6 +286,7 @@ interface PlatformContextValue {
   bulkImportQuestionsWithSummaryAsync: (
     newQuestions: TestQuestion[]
   ) => Promise<BulkImportQuestionsSummary>;
+  refreshQuestionsAsync: () => Promise<BackendTestQuestionResponse[]>;
   testSeries: TestSeriesBundle[];
   upsertTestSeries: (bundle: TestSeriesBundle) => void;
   results: TestResult[];
@@ -1416,6 +1418,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const refreshQuestionsAsync = async (): Promise<
+    BackendTestQuestionResponse[]
+  > => {
+    const raw = await getQuestionsApi();
+    setQuestions(raw.map(mapBackendQuestionToFrontend));
+    return raw;
+  };
+
   const bulkImportQuestionsWithSummaryAsync = async (
     newQuestions: TestQuestion[]
   ): Promise<BulkImportQuestionsSummary> => {
@@ -2170,6 +2180,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         bulkImportQuestions,
         bulkImportQuestionsAsync,
         bulkImportQuestionsWithSummaryAsync,
+        refreshQuestionsAsync,
         testSeries,
         upsertTestSeries,
         results,
