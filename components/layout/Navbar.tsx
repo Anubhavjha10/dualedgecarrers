@@ -24,11 +24,6 @@ const SERVICE_DROPDOWN_LINKS = [
     description: "NEET-UG, MCC, State & AYUSH Counseling",
   },
   {
-    label: "Courses & Packages",
-    href: "/courses",
-    description: "Preparation tracks & bundled programs",
-  },
-  {
     label: "Test Papers & Mock Tests",
     href: "/test-papers",
     description: "Free diagnostic & exam-ready mock papers",
@@ -36,7 +31,7 @@ const SERVICE_DROPDOWN_LINKS = [
   {
     label: "Student Portal Login",
     href: STUDENT_PORTAL_LOGIN_URL,
-    description: "Track admissions, courses & test results",
+    description: "Track admissions & test results",
   },
 ];
 

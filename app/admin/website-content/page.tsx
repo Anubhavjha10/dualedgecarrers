@@ -9,7 +9,6 @@ export default function AdminWebsiteContentPage() {
   const {
     websiteContent,
     updateWebsiteContent,
-    courses,
     testPapers,
     packages,
   } = usePlatform();
@@ -23,9 +22,6 @@ export default function AdminWebsiteContentPage() {
   const [promoTitle, setPromoTitle] = useState(websiteContent.promoTitle);
   const [promoSubtitle, setPromoSubtitle] = useState(
     websiteContent.promoSubtitle
-  );
-  const [featuredCourseIds, setFeaturedCourseIds] = useState<string[]>(
-    websiteContent.featuredCourseIds
   );
   const [featuredTestIds, setFeaturedTestIds] = useState<string[]>(
     websiteContent.featuredTestIds
@@ -50,7 +46,7 @@ export default function AdminWebsiteContentPage() {
       showAnnouncement,
       promoTitle,
       promoSubtitle,
-      featuredCourseIds,
+      featuredCourseIds: [],
       featuredTestIds,
       featuredPackageIds,
     });
@@ -61,7 +57,7 @@ export default function AdminWebsiteContentPage() {
   return (
     <AdminShell
       title="Website Content Management"
-      subtitle="Manage homepage featured courses, featured test papers, packages, and announcement banners."
+      subtitle="Manage homepage featured test papers, packages, and announcement banners."
     >
       <form onSubmit={handleSave} className="space-y-6">
         {saved && (
@@ -125,40 +121,7 @@ export default function AdminWebsiteContentPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Featured Courses */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-            <h3 className="text-sm font-bold text-[#0B1C39] pb-2 border-b border-slate-100">
-              Featured Homepage Courses
-            </h3>
-            <div className="space-y-2 max-h-60 overflow-y-auto">
-              {courses.length === 0 ? (
-                <p className="text-xs text-[#5C6B7F] py-2">
-                  No courses created yet.
-                </p>
-              ) : (
-                courses.map((c) => (
-                  <label
-                    key={c.id}
-                    className="flex items-start gap-2.5 text-xs cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={featuredCourseIds.includes(c.id)}
-                      onChange={() =>
-                        toggleId(featuredCourseIds, setFeaturedCourseIds, c.id)
-                      }
-                      className="mt-0.5 accent-[#0D5EF4]"
-                    />
-                    <span className="font-semibold text-[#0B1C39]">
-                      {c.title}
-                    </span>
-                  </label>
-                ))
-              )}
-            </div>
-          </div>
-
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Featured Test Papers */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
             <h3 className="text-sm font-bold text-[#0B1C39] pb-2 border-b border-slate-100">

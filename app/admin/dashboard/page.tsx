@@ -25,7 +25,7 @@ export default function AdminDashboardPage() {
     students,
     inquiries,
     applications,
-    courses,
+    packages,
     testPapers,
     orders,
   } = usePlatform();
@@ -33,7 +33,7 @@ export default function AdminDashboardPage() {
   const pendingApps = applications.filter(
     (a) => a.status === "Submitted" || a.status === "Under Review"
   ).length;
-  const activeCourses = courses.filter((c) => c.isPublished && !c.isArchived).length;
+  const activePackages = packages.filter((p) => p.isPublished).length;
   const verifiedRevenue = orders
     .filter((o) => o.status === "Payment Successful" && o.payment.verifiedByBackend)
     .reduce((sum, o) => sum + o.totalAmount, 0);
@@ -58,10 +58,10 @@ export default function AdminDashboardPage() {
       href: "/admin/applications",
     },
     {
-      label: "Active Courses",
-      value: activeCourses,
+      label: "Active Packages",
+      value: activePackages,
       icon: BookOpen,
-      href: "/admin/courses",
+      href: "/admin/packages",
     },
     {
       label: "Total Test Papers",
@@ -83,10 +83,10 @@ export default function AdminDashboardPage() {
     },
   ];
 
-  // Stream distribution computed directly from live courses/inquiries
-  const engCourses = courses.filter((c) => c.category === "Engineering").length;
-  const medCourses = courses.filter((c) => c.category === "Medical").length;
-  const totalCourseCount = Math.max(1, courses.length);
+  // Stream distribution computed directly from live packages/inquiries
+  const engPackages = packages.filter((p) => p.category === "Engineering").length;
+  const medPackages = packages.filter((p) => p.category === "Medical").length;
+  const totalPackageCount = Math.max(1, packages.length);
 
   const engInq = inquiries.filter((i) => i.applicationType === "Engineering").length;
   const medInq = inquiries.filter((i) => i.applicationType === "Medical").length;
@@ -96,7 +96,7 @@ export default function AdminDashboardPage() {
   return (
     <AdminShell
       title="Admin Dashboard"
-      subtitle="Overview of students, admission inquiries, courses, test papers, and orders."
+      subtitle="Overview of students, admission inquiries, packages, test papers, and orders."
     >
       <div className="space-y-8">
         {/* KPI Cards */}
@@ -253,21 +253,21 @@ export default function AdminDashboardPage() {
             })}
           </div>
 
-          {/* Chart 4: Course Catalog Distribution */}
+          {/* Chart 4: Packages Distribution */}
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-[#0B1C39]">
-                Course Catalog Distribution
+                Packages Distribution
               </h2>
               <span className="text-[11px] font-bold text-[#0D5EF4] bg-[#EFF7FF] px-2.5 py-0.5 rounded-full">
-                {courses.length} Courses
+                {packages.length} Packages
               </span>
             </div>
             {[
-              { label: "Engineering", count: engCourses, color: "#0D5EF4" },
-              { label: "Medical", count: medCourses, color: "#0891B2" },
+              { label: "Engineering", count: engPackages, color: "#0D5EF4" },
+              { label: "Medical", count: medPackages, color: "#0891B2" },
             ].map((row) => {
-              const pct = Math.round((row.count / totalCourseCount) * 100);
+              const pct = Math.round((row.count / totalPackageCount) * 100);
               return (
                 <div key={row.label}>
                   <div className="flex justify-between text-xs font-semibold mb-1">

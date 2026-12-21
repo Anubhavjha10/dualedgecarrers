@@ -8,14 +8,14 @@ import { usePlatform } from "@/lib/context/PlatformContext";
 import type { CourseMainCategory, CoursePackage } from "@/lib/types/platform";
 
 export default function AdminPackagesPage() {
-  const { packages, courses, testPapers, upsertPackage, deletePackage } =
+  const { packages, testPapers, upsertPackage, deletePackage } =
     usePlatform();
   const [editing, setEditing] = useState<CoursePackage | null>(null);
 
   const openModal = (pkg?: CoursePackage) => {
     setEditing(
       pkg
-        ? { ...pkg }
+        ? { ...pkg, includedCourseIds: [] }
         : {
             id: `pkg-${Date.now()}`,
             title: "",
@@ -32,17 +32,6 @@ export default function AdminPackagesPage() {
     );
   };
 
-  const toggleCourseId = (courseId: string) => {
-    if (!editing) return;
-    const exists = editing.includedCourseIds.includes(courseId);
-    setEditing({
-      ...editing,
-      includedCourseIds: exists
-        ? editing.includedCourseIds.filter((id) => id !== courseId)
-        : [...editing.includedCourseIds, courseId],
-    });
-  };
-
   const toggleTestId = (testId: string) => {
     if (!editing) return;
     const exists = editing.includedTestIds.includes(testId);
@@ -57,7 +46,7 @@ export default function AdminPackagesPage() {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing || !editing.title.trim()) return;
-    upsertPackage(editing);
+    upsertPackage({ ...editing, includedCourseIds: [] });
     setEditing(null);
   };
 
@@ -253,32 +242,6 @@ export default function AdminPackagesPage() {
                 className="w-full rounded-xl bg-[#F3F6FA] border border-slate-200 px-3.5 py-2 text-sm"
               />
             </div>
-
-            {courses.length > 0 && (
-              <div>
-                <span className="block text-xs font-bold text-[#5C6B7F] mb-1.5">
-                  Included Courses ({editing.includedCourseIds.length})
-                </span>
-                <div className="max-h-28 overflow-y-auto rounded-xl bg-[#FAFCFF] border border-slate-200 p-2.5 space-y-1.5 text-xs">
-                  {courses.map((c) => (
-                    <label
-                      key={c.id}
-                      className="flex items-center gap-2 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={editing.includedCourseIds.includes(c.id)}
-                        onChange={() => toggleCourseId(c.id)}
-                        className="accent-[#0D5EF4]"
-                      />
-                      <span className="font-medium text-[#0B1C39]">
-                        {c.title}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {testPapers.length > 0 && (
               <div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -19,7 +19,6 @@ import type { CourseMainCategory } from "@/lib/types/platform";
 
 export default function AdminCourseCategoriesPage() {
   const {
-    courses,
     courseSubCategories,
     addCourseSubCategory,
     deleteCourseSubCategory,
@@ -34,15 +33,6 @@ export default function AdminCourseCategoriesPage() {
     type: "success" | "error";
     text: string;
   } | null>(null);
-
-  const courseCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const c of courses) {
-      const k = `${c.category}::${c.subCategory.trim().toLowerCase()}`;
-      counts[k] = (counts[k] || 0) + 1;
-    }
-    return counts;
-  }, [courses]);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,10 +87,10 @@ export default function AdminCourseCategoriesPage() {
             <strong className="text-[#0B1C39]">{totalCount}</strong>
           </p>
           <Link
-            href="/admin/courses"
+            href="/admin/packages"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D5EF4] bg-[#EFF7FF] hover:bg-blue-100 px-4 py-2 rounded-full transition-colors"
           >
-            <span>Go to Courses Management</span>
+            <span>Go to Packages</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -202,8 +192,6 @@ export default function AdminCourseCategoriesPage() {
                   ) : (
                     courseSubCategories[cat].map((sub) => {
                       const key = `${cat}::${sub}`;
-                      const usedCount =
-                        courseCounts[`${cat}::${sub.toLowerCase()}`] || 0;
                       const isConfirming = confirmKey === key;
                       const isDeleting = deletingKey === key;
 
@@ -215,9 +203,6 @@ export default function AdminCourseCategoriesPage() {
                           <div className="min-w-0">
                             <span className="block text-sm font-semibold text-[#0B1C39] truncate">
                               {sub}
-                            </span>
-                            <span className="block text-[11px] text-[#5C6B7F]">
-                              {usedCount} course(s)
                             </span>
                           </div>
 

@@ -1,16 +1,19 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowUpRight,
+  CheckCircle2,
   Edit3,
   FileCheck2,
   FileQuestion,
   FolderPlus,
   HelpCircle,
   Layers,
+  Loader2,
   Plus,
   Search,
   Star,
@@ -24,7 +27,11 @@ import MathText from "@/components/ui/MathText";
 import QuestionEditorCard from "@/components/admin/QuestionEditorCard";
 import CsvImportPanel from "@/components/admin/CsvImportPanel";
 import { usePlatform } from "@/lib/context/PlatformContext";
-import type { TestQuestion, TestSeriesBundle } from "@/lib/types/platform";
+import type {
+  TestPaper,
+  TestQuestion,
+  TestSeriesBundle,
+} from "@/lib/types/platform";
 
 export type TestsStudioTab = "papers" | "series" | "questions" | "categories";
 
@@ -40,7 +47,7 @@ export default function AdminTestsStudio({
     addTestCategory,
     deleteTestCategory,
     upsertTestPaper,
-    deleteTestPaper,
+    deleteTestPaperAsync,
     questions,
     upsertQuestionAsync,
     deleteQuestion,
@@ -62,6 +69,36 @@ export default function AdminTestsStudio({
   const [paperStatus, setPaperStatus] = useState<"all" | "published" | "draft">(
     "all"
   );
+  const [deletingPaper, setDeletingPaper] = useState<TestPaper | null>(null);
+  const [isDeletingPaper, setIsDeletingPaper] = useState(false);
+  const [toast, setToast] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const handleConfirmDeletePaper = async () => {
+    if (!deletingPaper || isDeletingPaper) return;
+    setIsDeletingPaper(true);
+    try {
+      const msg = await deleteTestPaperAsync(deletingPaper.id);
+      setToast({ type: "success", message: msg || "Test paper deleted" });
+      setDeletingPaper(null);
+    } catch (err) {
+      setToast({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Failed to delete test paper.",
+      });
+    } finally {
+      setIsDeletingPaper(false);
+    }
+  };
 
   // Question Library state
   const [qSearch, setQSearch] = useState("");
@@ -484,7 +521,7 @@ export default function AdminTestsStudio({
                               </Link>
                               <button
                                 type="button"
-                                onClick={() => deleteTestPaper(t.id)}
+                                onClick={() => setDeletingPaper(t)}
                                 title="Delete Test Paper"
                                 className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-full transition-colors"
                               >
@@ -899,6 +936,90 @@ export default function AdminTestsStudio({
           </div>
         )}
       </div>
+
+      {/* Delete Test Paper Confirmation Modal */}
+      {deletingPaper && (
+        <div
+          className="fixed inset-0 z-50 bg-[#05283B]/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!isDeletingPaper) setDeletingPaper(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold text-[#0B1C39]">
+                  Delete Test Paper?
+                </h3>
+                <p className="mt-1 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
+                  Are you sure you want to permanently delete{" "}
+                  <strong className="text-[#0B1C39]">
+                    {deletingPaper.title}
+                  </strong>
+                  ? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDeletingPaper}
+                onClick={() => setDeletingPaper(null)}
+                className="px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39] disabled:opacity-60 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingPaper}
+                onClick={() => void handleConfirmDeletePaper()}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold disabled:opacity-60 transition-colors"
+              >
+                {isDeletingPaper ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                <span>{isDeletingPaper ? "Deleting..." : "Delete Test Paper"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-[60] max-w-sm rounded-2xl border px-4 py-3 shadow-lg flex items-center gap-2.5 text-xs sm:text-sm font-semibold ${
+            toast.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-700"
+          }`}
+        >
+          {toast.type === "success" ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+          )}
+          <span className="flex-1">{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="p-0.5 opacity-70 hover:opacity-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Test Series Modal (Fixed Header & Footer + Clean Scrollbar) */}
       {editingSeries && (

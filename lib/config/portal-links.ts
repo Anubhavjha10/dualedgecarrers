@@ -12,7 +12,6 @@ const EXACT_STUDENT_PORTAL_ROUTES = new Set([
   "/signup",
   "/forgot-password",
   "/checkout",
-  "/courses",
   "/test-papers",
   "/student/dashboard",
   "/student/profile",
@@ -30,7 +29,6 @@ const EXACT_STUDENT_PORTAL_ROUTES = new Set([
 ]);
 
 const PREFIX_STUDENT_PORTAL_ROUTES = [
-  "/courses/",
   "/test-papers/",
   "/student/test-papers/",
 ];

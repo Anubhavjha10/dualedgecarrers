@@ -122,14 +122,6 @@ export default function Footer() {
               ))}
               <li>
                 <Link
-                  href="/courses"
-                  className="hover:text-white hover:translate-x-0.5 inline-block transition-all"
-                >
-                  Courses &amp; Packages
-                </Link>
-              </li>
-              <li>
-                <Link
                   href="/test-papers"
                   className="hover:text-white hover:translate-x-0.5 inline-block transition-all"
                 >

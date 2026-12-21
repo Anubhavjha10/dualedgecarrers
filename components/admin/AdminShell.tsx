@@ -43,7 +43,6 @@ const ADMIN_NAV = [
     href: "/admin/applications",
     icon: ClipboardList,
   },
-  { label: "Courses Management", href: "/admin/courses", icon: BookOpen },
   {
     label: "Course Categories",
     href: "/admin/course-categories",
@@ -244,7 +243,7 @@ export default function AdminShell({
                   Admin Sign-In Required
                 </h2>
                 <p className="text-xs sm:text-sm text-[#5C6B7F]">
-                  Your admin session expired or you haven&apos;t signed in yet. Sign in to load and save test papers, courses, and inquiries.
+                  Your admin session expired or you haven&apos;t signed in yet. Sign in to load and save test papers, packages, and inquiries.
                 </p>
                 <Link
                   href={`/admin/login?redirect=${encodeURIComponent(pathname)}`}

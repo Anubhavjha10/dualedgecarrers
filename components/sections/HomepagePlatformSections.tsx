@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -21,7 +21,6 @@ import {
   buildStudentPortalTestLoginUrl,
   buildStudentPortalUrl,
 } from "@/lib/config/portal-links";
-import CourseCard from "@/components/courses/CourseCard";
 import TestPaperCard from "@/components/tests/TestPaperCard";
 import SectionHeading from "@/components/sections/SectionHeading";
 import EmptyState from "@/components/ui/EmptyState";
@@ -30,14 +29,6 @@ import {
   StaggerContainer,
   StaggerItem,
 } from "@/components/motion/StaggerContainer";
-import type { CourseMainCategory } from "@/lib/types/platform";
-
-const COURSE_TABS: Array<{ label: string; value: "All" | CourseMainCategory }> =
-  [
-    { label: "All Courses", value: "All" },
-    { label: "Engineering", value: "Engineering" },
-    { label: "Medical", value: "Medical" },
-  ];
 
 const TEST_CATEGORIES_HIGHLIGHT = [
   {
@@ -90,16 +81,7 @@ const PLATFORM_STEPS = [
 ];
 
 export default function HomepagePlatformSections() {
-  const { courses, testPapers, websiteContent, currentUser } = usePlatform();
-  const [courseTab, setCourseTab] = useState<"All" | CourseMainCategory>("All");
-
-  const publishedCourses = courses.filter(
-    (c) => c.isPublished && !c.isArchived
-  );
-
-  const displayedCourses = publishedCourses
-    .filter((c) => courseTab === "All" || c.category === courseTab)
-    .slice(0, 3);
+  const { testPapers, websiteContent, currentUser } = usePlatform();
 
   const freeMockTests = testPapers
     .filter((t) => t.isPublished && t.isFree)
@@ -126,74 +108,6 @@ export default function HomepagePlatformSections() {
           </div>
         </div>
       )}
-
-      {/* SECTION A — EXPLORE OUR COURSES */}
-      <section className="py-16 md:py-20 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <SectionHeading
-            eyebrow="Explore Our Courses"
-            title="Find the Right Course for Your Career."
-            highlight="Right Course"
-            description="Explore structured preparation programs for engineering and medical entrance exams."
-          />
-
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
-            {COURSE_TABS.map((tab) => {
-              const active = courseTab === tab.value;
-              return (
-                <button
-                  key={tab.value}
-                  type="button"
-                  onClick={() => setCourseTab(tab.value)}
-                  className={`px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold transition-all ${
-                    active
-                      ? "bg-[#0D5EF4] text-white shadow-sm"
-                      : "bg-[#F3F6FA] text-[#0B1C39] hover:bg-slate-200"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {displayedCourses.length === 0 ? (
-            <div className="mt-10">
-              <EmptyState
-                icon={BookOpen}
-                title={
-                  publishedCourses.length === 0
-                    ? "No courses listed yet"
-                    : "No courses listed in this category yet"
-                }
-                description={
-                  publishedCourses.length === 0
-                    ? "Preparation courses for Engineering and Medical tracks will appear here once published."
-                    : "Try switching tabs or check back soon for upcoming batches in this vertical."
-                }
-              />
-            </div>
-          ) : (
-            <StaggerContainer className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-              {displayedCourses.map((course) => (
-                <StaggerItem key={course.id}>
-                  <CourseCard course={course} />
-                </StaggerItem>
-              ))}
-            </StaggerContainer>
-          )}
-
-          <ScrollReveal variant="fade" delay={0.15} className="mt-10 text-center">
-            <Link
-              href="/courses"
-              className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-sm font-bold px-8 py-3.5 rounded-full shadow-md shadow-[#0D5EF4]/20 transition-all"
-            >
-              <span>View All Courses</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </ScrollReveal>
-        </div>
-      </section>
 
       {/* SECTION B — ADMISSION APPLICATION */}
       <section className="py-14 md:py-18 bg-[#FAFCFF] border-y border-slate-100">

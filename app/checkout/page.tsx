@@ -330,19 +330,13 @@ export default function CheckoutPage() {
                 Your Cart is Empty
               </h2>
               <p className="mt-2 text-sm text-[#5C6B7F]">
-                Browse our Courses &amp; Packages or Paid Test Papers to add
-                items to checkout.
+                Browse our Paid Test Papers or Packages to add items to
+                checkout.
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 <Link
-                  href="/courses"
-                  className="inline-flex items-center gap-2 bg-[#0D5EF4] text-white text-sm font-bold px-6 py-3 rounded-full"
-                >
-                  <span>Explore Courses</span>
-                </Link>
-                <Link
                   href="/test-papers"
-                  className="inline-flex items-center gap-2 bg-[#EFF7FF] text-[#0D5EF4] text-sm font-bold px-6 py-3 rounded-full"
+                  className="inline-flex items-center gap-2 bg-[#0D5EF4] text-white text-sm font-bold px-6 py-3 rounded-full"
                 >
                   <span>Browse Test Papers</span>
                 </Link>

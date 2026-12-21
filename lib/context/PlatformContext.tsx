@@ -5,7 +5,6 @@ import type {
   AdmissionApplication,
   ApplicationStatus,
   Coupon,
-  Course,
   CourseMainCategory,
   CoursePackage,
   ExamViolationRecord,
@@ -109,20 +108,15 @@ import {
   upsertCouponApi,
   addCourseSubCategoryApi,
   createCoursePackageApi,
-  createTrainingCourseApi,
   deleteCouponApi,
   deleteCoursePackageApi,
   deleteCourseSubCategoryApi,
-  deleteTrainingCourseApi,
   getCoursePackagesApi,
   getCourseSubCategoriesApi,
-  getTrainingCoursesApi,
   mapBackendCoursePackageToFrontend,
   mapBackendSubCategoriesToRecord,
-  mapBackendTrainingCourseToFrontend,
   mapCourseMainCategoryFromBackend,
   updateCoursePackageApi,
-  updateTrainingCourseApi,
 } from "@/lib/services/platform-api";
 
 interface PlatformContextValue {
@@ -231,19 +225,13 @@ interface PlatformContextValue {
     >
   ) => void;
 
-  // Courses & Categories & Packages
-  courses: Course[];
+  // Course Categories & Packages
   courseSubCategories: Record<CourseMainCategory, string[]>;
   addCourseSubCategory: (main: CourseMainCategory, name: string) => void;
   deleteCourseSubCategory: (main: CourseMainCategory, name: string) => Promise<void>;
-  upsertCourse: (course: Course) => void;
-  upsertCourseAsync: (course: Course) => Promise<Course>;
-  deleteCourse: (id: string) => void;
-  deleteCourseAsync: (id: string) => Promise<void>;
   packages: CoursePackage[];
   upsertPackage: (pkg: CoursePackage) => void;
   deletePackage: (id: string) => void;
-  enrolledCourseIds: string[];
 
   // Test Papers, Categories, Question Bank, Series & Results
   testPapers: TestPaper[];
@@ -259,6 +247,7 @@ interface PlatformContextValue {
   upsertTestPaper: (test: TestPaper) => void;
   upsertTestPaperAsync: (test: TestPaper) => Promise<TestPaper>;
   deleteTestPaper: (id: string) => void;
+  deleteTestPaperAsync: (id: string) => Promise<string>;
   questions: TestQuestion[];
   upsertQuestion: (q: TestQuestion) => void;
   upsertQuestionAsync: (q: TestQuestion) => Promise<TestQuestion>;
@@ -348,7 +337,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   >([]);
   const [applications, setApplications] = useState<AdmissionApplication[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
-  const [courses, setCourses] = useState<Course[]>([]);
   const [courseSubCategories, setCourseSubCategories] = useState<
     Record<CourseMainCategory, string[]>
   >(EMPTY_COURSE_SUBCATEGORIES);
@@ -356,7 +344,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     BackendCourseSubCategoryResponse[]
   >([]);
   const [packages, setPackages] = useState<CoursePackage[]>([]);
-  const [enrolledCourseIds, setEnrolledCourseIds] = useState<string[]>([]);
   const [testPapers, setTestPapers] = useState<TestPaper[]>([]);
   const [testCategories, setTestCategories] = useState<{
     Engineering: string[];
@@ -507,7 +494,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           qRes,
           papRes,
           serRes,
-          crsRes,
           pkgRes,
           subCatRes,
         ] = await Promise.allSettled([
@@ -517,7 +503,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           getQuestionsApi(),
           getTestPapersApi(true),
           getTestSeriesApi(true),
-          getTrainingCoursesApi(true),
           getCoursePackagesApi(true),
           getCourseSubCategoriesApi(),
         ]);
@@ -560,9 +545,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         }
         if (serRes.status === "fulfilled") {
           setTestSeries(serRes.value.map(mapBackendTestSeriesToFrontend));
-        }
-        if (crsRes.status === "fulfilled") {
-          setCourses(crsRes.value.map(mapBackendTrainingCourseToFrontend));
         }
         if (pkgRes.status === "fulfilled") {
           setPackages(pkgRes.value.map(mapBackendCoursePackageToFrontend));
@@ -1001,14 +983,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           services,
           pubPapers,
           pubSeries,
-          pubCourses,
           pubPackages,
           pubSubCats,
         ] = await Promise.all([
           getApplicationServicesApi().catch(() => []),
           getTestPapersApi(false).catch(() => null),
           getTestSeriesApi(false).catch(() => null),
-          getTrainingCoursesApi(false).catch(() => null),
           getCoursePackagesApi(false).catch(() => null),
           getCourseSubCategoriesApi().catch(() => null),
         ]);
@@ -1034,9 +1014,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           }
           if (pubSeries) {
             setTestSeries(pubSeries.map(mapBackendTestSeriesToFrontend));
-          }
-          if (pubCourses) {
-            setCourses(pubCourses.map(mapBackendTrainingCourseToFrontend));
           }
           if (pubPackages) {
             setPackages(pubPackages.map(mapBackendCoursePackageToFrontend));
@@ -1226,55 +1203,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const upsertCourseAsync = async (course: Course): Promise<Course> => {
-    const isUuid = UUID_REGEX.test(course.id);
-    if (course.subCategory.trim()) {
-      setCourseSubCategories((prev) => ({
-        ...prev,
-        [course.category]: prev[course.category].includes(course.subCategory.trim())
-          ? prev[course.category]
-          : [...prev[course.category], course.subCategory.trim()],
-      }));
-    }
-    setCourses((prev) => {
-      const exists = prev.some((c) => c.id === course.id);
-      if (exists) {
-        return prev.map((c) => (c.id === course.id ? course : c));
-      }
-      return [course, ...prev];
-    });
-    const saved = await (isUuid
-      ? updateTrainingCourseApi(course.id, course)
-      : createTrainingCourseApi(course));
-    const mapped = mapBackendTrainingCourseToFrontend(saved);
-    setCourses((prev) => [
-      mapped,
-      ...prev.filter((c) => c.id !== course.id && c.id !== mapped.id),
-    ]);
-    return mapped;
-  };
-
-  const upsertCourse = (course: Course) => {
-    void upsertCourseAsync(course).catch(() => {});
-  };
-
-  const deleteCourseAsync = async (id: string): Promise<void> => {
-    const previous = courses;
-    setCourses((prev) => prev.filter((c) => c.id !== id));
-    if (UUID_REGEX.test(id)) {
-      try {
-        await deleteTrainingCourseApi(id);
-      } catch (err) {
-        setCourses(previous);
-        throw err;
-      }
-    }
-  };
-
-  const deleteCourse = (id: string) => {
-    void deleteCourseAsync(id).catch(() => {});
-  };
-
   const upsertPackage = (pkg: CoursePackage) => {
     const isUuid = UUID_REGEX.test(pkg.id);
     setPackages((prev) => {
@@ -1362,11 +1290,23 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     void upsertTestPaperAsync(test).catch(() => {});
   };
 
-  const deleteTestPaper = (id: string) => {
-    setTestPapers((prev) => prev.filter((t) => t.id !== id));
+  const deleteTestPaperAsync = async (id: string): Promise<string> => {
+    let message = "Test paper deleted";
     if (UUID_REGEX.test(id)) {
-      void deleteTestPaperApi(id).catch(() => {});
+      message = await deleteTestPaperApi(id);
     }
+    setTestPapers((prev) => prev.filter((t) => t.id !== id));
+    try {
+      const refreshed = await getTestPapersApi(true);
+      setTestPapers(refreshed.map(mapBackendTestPaperToFrontend));
+    } catch {
+      // Local filter already removed the deleted paper
+    }
+    return message;
+  };
+
+  const deleteTestPaper = (id: string) => {
+    void deleteTestPaperAsync(id).catch(() => {});
   };
 
   const upsertQuestionAsync = async (q: TestQuestion): Promise<TestQuestion> => {
@@ -1570,11 +1510,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
               const pkg = packages.find((p) => p.id === it.id);
               return Boolean(pkg?.includedTestIds.includes(id));
             }
-          }
-
-          if (itemType === "course" && it.itemType === "package") {
-            const pkg = packages.find((p) => p.id === it.id);
-            return Boolean(pkg?.includedCourseIds.includes(id));
           }
 
           return false;
@@ -1853,33 +1788,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     void upsertCouponAsync(coupon).catch(() => {});
   };
 
-  // Keep enrolledCourseIds synced cleanly with verified paid backend orders
-  useEffect(() => {
-    if (!currentUser || currentUser.role !== "student") {
-      setEnrolledCourseIds([]);
-      return;
-    }
-    const unlocked: string[] = [];
-    for (const ord of orders) {
-      if (
-        ord.studentId !== currentUser.id ||
-        ord.status !== "Payment Successful" ||
-        !ord.payment.verifiedByBackend
-      ) {
-        continue;
-      }
-      for (const item of ord.items) {
-        if (item.itemType === "course") {
-          unlocked.push(item.id);
-        } else if (item.itemType === "package") {
-          const pkg = packages.find((p) => p.id === item.id);
-          if (pkg) unlocked.push(...pkg.includedCourseIds);
-        }
-      }
-    }
-    setEnrolledCourseIds(Array.from(new Set(unlocked)));
-  }, [orders, currentUser, packages]);
-
   const refreshStudentOrders: PlatformContextValue["refreshStudentOrders"] =
     async (matchOrderId?: string) => {
       if (!currentUser || !UUID_REGEX.test(currentUser.id)) {
@@ -1988,18 +1896,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         submitEnquiryToBackend,
         refreshInquiries,
         updateInquiryAdmin,
-        courses,
         courseSubCategories,
         addCourseSubCategory,
         deleteCourseSubCategory,
-        upsertCourse,
-        upsertCourseAsync,
-        deleteCourse,
-        deleteCourseAsync,
         packages,
         upsertPackage,
         deletePackage,
-        enrolledCourseIds,
         testPapers,
         testCategories,
         addTestCategory,
@@ -2007,6 +1909,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         upsertTestPaper,
         upsertTestPaperAsync,
         deleteTestPaper,
+        deleteTestPaperAsync,
         questions,
         upsertQuestion,
         upsertQuestionAsync,
