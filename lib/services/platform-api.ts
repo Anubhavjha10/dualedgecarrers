@@ -1413,13 +1413,49 @@ export async function updateQuestionApi(
   });
 }
 
-export async function bulkImportQuestionsApi(
+export interface BackendBulkImportQuestionsResponse {
+  totalRows: number;
+  addedCount: number;
+  skippedCount: number;
+  inserted: BackendTestQuestionResponse[];
+  skippedQuestions?: Array<{ subject: string; questionText: string }>;
+}
+
+export async function bulkImportQuestionsWithSummaryApi(
   items: TestQuestion[]
-): Promise<BackendTestQuestionResponse[]> {
-  return apiV1Request<BackendTestQuestionResponse[]>("/api/v1/questions/bulk", {
+): Promise<BackendBulkImportQuestionsResponse> {
+  const res = await apiV1Request<
+    BackendBulkImportQuestionsResponse | BackendTestQuestionResponse[]
+  >("/api/v1/questions/bulk", {
     method: "POST",
     body: JSON.stringify(items.map(toBackendQuestionPayload)),
   });
+
+  if (Array.isArray(res)) {
+    return {
+      totalRows: items.length,
+      addedCount: res.length,
+      skippedCount: Math.max(0, items.length - res.length),
+      inserted: res,
+      skippedQuestions: [],
+    };
+  }
+
+  return {
+    totalRows: res.totalRows ?? items.length,
+    addedCount: res.addedCount ?? res.inserted.length,
+    skippedCount:
+      res.skippedCount ?? Math.max(0, items.length - res.inserted.length),
+    inserted: res.inserted ?? [],
+    skippedQuestions: res.skippedQuestions ?? [],
+  };
+}
+
+export async function bulkImportQuestionsApi(
+  items: TestQuestion[]
+): Promise<BackendTestQuestionResponse[]> {
+  const summary = await bulkImportQuestionsWithSummaryApi(items);
+  return summary.inserted;
 }
 
 export async function deleteQuestionApi(id: string): Promise<void> {

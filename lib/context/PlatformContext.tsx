@@ -24,6 +24,10 @@ import type {
   WebsiteContentConfig,
 } from "@/lib/types/platform";
 import {
+  buildQuestionDuplicateKey,
+  normalizeQuestionText,
+} from "@/lib/utils/question-csv";
+import {
   loadResultSecurityArchive,
   saveResultSecurityMetadata,
 } from "@/lib/services/exam-security";
@@ -85,7 +89,7 @@ import {
   updateEnquiryStatusApi,
   updateUserStatusApi,
   upsertStudentProfileByUserIdApi,
-  bulkImportQuestionsApi,
+  bulkImportQuestionsWithSummaryApi,
   createQuestionApi,
   createTestPaperApi,
   createTestSeriesApi,
@@ -124,6 +128,14 @@ import {
   updateCoursePackageApi,
   updateTrainingCourseApi,
 } from "@/lib/services/platform-api";
+
+export interface BulkImportQuestionsSummary {
+  totalRows: number;
+  addedCount: number;
+  skippedCount: number;
+  inserted: TestQuestion[];
+  skippedQuestions: Array<{ subject: string; questionText: string }>;
+}
 
 interface PlatformContextValue {
   // Auth (Spring Security JWT + Refresh Token)
@@ -267,6 +279,9 @@ interface PlatformContextValue {
   bulkImportQuestionsAsync: (
     newQuestions: TestQuestion[]
   ) => Promise<TestQuestion[]>;
+  bulkImportQuestionsWithSummaryAsync: (
+    newQuestions: TestQuestion[]
+  ) => Promise<BulkImportQuestionsSummary>;
   testSeries: TestSeriesBundle[];
   upsertTestSeries: (bundle: TestSeriesBundle) => void;
   results: TestResult[];
@@ -1398,19 +1413,99 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const bulkImportQuestionsWithSummaryAsync = async (
+    newQuestions: TestQuestion[]
+  ): Promise<BulkImportQuestionsSummary> => {
+    if (newQuestions.length === 0) {
+      return {
+        totalRows: 0,
+        addedCount: 0,
+        skippedCount: 0,
+        inserted: [],
+        skippedQuestions: [],
+      };
+    }
+
+    // If client bypasses Next.js proxy (NEXT_PUBLIC_DIRECT_API=true), enforce
+    // client-side duplicate skipping before posting insert-only questions.
+    if (process.env.NEXT_PUBLIC_DIRECT_API === "true") {
+      const existingKeys = new Set<string>();
+      for (const existing of questions) {
+        if (existing.questionText && normalizeQuestionText(existing.questionText)) {
+          existingKeys.add(
+            buildQuestionDuplicateKey(existing.questionText, existing.subject)
+          );
+        }
+      }
+
+      const toInsert: TestQuestion[] = [];
+      const localSkipped: Array<{ subject: string; questionText: string }> = [];
+
+      for (const q of newQuestions) {
+        if (!normalizeQuestionText(q.questionText)) continue;
+        const key = buildQuestionDuplicateKey(q.questionText, q.subject);
+        if (existingKeys.has(key)) {
+          localSkipped.push({
+            subject: q.subject,
+            questionText: q.questionText,
+          });
+          continue;
+        }
+        existingKeys.add(key);
+        toInsert.push(q);
+      }
+
+      if (toInsert.length === 0) {
+        return {
+          totalRows: newQuestions.length,
+          addedCount: 0,
+          skippedCount: localSkipped.length,
+          inserted: [],
+          skippedQuestions: localSkipped,
+        };
+      }
+
+      const res = await bulkImportQuestionsWithSummaryApi(toInsert);
+      const mapped = res.inserted.map(mapBackendQuestionToFrontend);
+      const mappedIds = new Set(mapped.map((m) => m.id));
+      setQuestions((prev) => [
+        ...mapped,
+        ...prev.filter((q) => !mappedIds.has(q.id)),
+      ]);
+      const allSkipped = [...localSkipped, ...(res.skippedQuestions ?? [])];
+      return {
+        totalRows: newQuestions.length,
+        addedCount: mapped.length,
+        skippedCount: allSkipped.length,
+        inserted: mapped,
+        skippedQuestions: allSkipped,
+      };
+    }
+
+    const res = await bulkImportQuestionsWithSummaryApi(newQuestions);
+    const mapped = res.inserted.map(mapBackendQuestionToFrontend);
+    if (mapped.length > 0) {
+      const mappedIds = new Set(mapped.map((m) => m.id));
+      setQuestions((prev) => [
+        ...mapped,
+        ...prev.filter((q) => !mappedIds.has(q.id)),
+      ]);
+    }
+
+    return {
+      totalRows: res.totalRows,
+      addedCount: mapped.length,
+      skippedCount: res.skippedCount,
+      inserted: mapped,
+      skippedQuestions: res.skippedQuestions ?? [],
+    };
+  };
+
   const bulkImportQuestionsAsync = async (
     newQuestions: TestQuestion[]
   ): Promise<TestQuestion[]> => {
-    if (newQuestions.length === 0) return [];
-    setQuestions((prev) => [...newQuestions, ...prev]);
-    const savedList = await bulkImportQuestionsApi(newQuestions);
-    const mapped = savedList.map(mapBackendQuestionToFrontend);
-    const tempIds = new Set(newQuestions.map((n) => n.id));
-    setQuestions((prev) => [
-      ...mapped,
-      ...prev.filter((q) => !tempIds.has(q.id)),
-    ]);
-    return mapped;
+    const summary = await bulkImportQuestionsWithSummaryAsync(newQuestions);
+    return summary.inserted;
   };
 
   const bulkImportQuestions = (newQuestions: TestQuestion[]) => {
@@ -2013,6 +2108,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         deleteQuestion,
         bulkImportQuestions,
         bulkImportQuestionsAsync,
+        bulkImportQuestionsWithSummaryAsync,
         testSeries,
         upsertTestSeries,
         results,

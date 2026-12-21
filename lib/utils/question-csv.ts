@@ -39,6 +39,21 @@ export interface CsvParseResult {
   errors: Array<{ line: number; reason: string }>;
 }
 
+export function normalizeQuestionText(text: string): string {
+  return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function normalizeQuestionSubject(subject?: string): string {
+  return (subject || "General").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function buildQuestionDuplicateKey(
+  questionText: string,
+  subject?: string
+): string {
+  return `${normalizeQuestionSubject(subject)}::${normalizeQuestionText(questionText)}`;
+}
+
 interface CsvHeaderLayout {
   imageCol: number;
   marksCol: number;

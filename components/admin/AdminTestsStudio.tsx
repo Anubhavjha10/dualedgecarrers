@@ -44,7 +44,7 @@ export default function AdminTestsStudio({
     questions,
     upsertQuestionAsync,
     deleteQuestion,
-    bulkImportQuestionsAsync,
+    bulkImportQuestionsWithSummaryAsync,
     testSeries,
     upsertTestSeries,
   } = usePlatform();
@@ -683,11 +683,12 @@ export default function AdminTestsStudio({
                 actionLabel="Import to Library"
                 onClose={() => setShowCsvPanel(false)}
                 onImport={async (parsed) => {
-                  const saved = await bulkImportQuestionsAsync(parsed);
+                  const summary =
+                    await bulkImportQuestionsWithSummaryAsync(parsed);
                   setLibraryNotice(
-                    `Imported ${saved.length} question(s) into Question Library.`
+                    `CSV Import Complete — Total: ${summary.totalRows} • Added: ${summary.addedCount} • Skipped Duplicates: ${summary.skippedCount}.`
                   );
-                  setShowCsvPanel(false);
+                  return summary;
                 }}
               />
             )}

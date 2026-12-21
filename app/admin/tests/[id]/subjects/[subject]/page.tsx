@@ -45,7 +45,7 @@ export default function AdminSubjectQuestionsPage() {
     questions,
     upsertTestPaperAsync,
     upsertQuestionAsync,
-    bulkImportQuestionsAsync,
+    bulkImportQuestionsWithSummaryAsync,
   } = usePlatform();
 
   const paperId = decodeURIComponent(params.id ?? "");
@@ -510,28 +510,31 @@ export default function AdminSubjectQuestionsPage() {
                 ...q,
                 subject: activeSubject,
               }));
-              const savedList = await bulkImportQuestionsAsync(normalized);
-              const newIds = savedList.map((item) => item.id);
-              const nextIds = Array.from(new Set([...questionIds, ...newIds]));
-              setQuestionIds(nextIds);
-              const extraMarks = savedList.reduce(
-                (s, item) => s + (item.marks || 0),
-                0
-              );
-              await upsertTestPaperAsync({
-                ...paper,
-                subject: serializeSubjectList(subjectsList) || paper.subject,
-                questionIds: nextIds,
-                totalQuestions: nextIds.length,
-                maxMarks:
-                  allPaperQuestions.reduce((s, item) => s + (item.marks || 0), 0) +
-                  extraMarks,
-              });
-              setMode("none");
+              const summary =
+                await bulkImportQuestionsWithSummaryAsync(normalized);
+              const newIds = summary.inserted.map((item) => item.id);
+              if (newIds.length > 0) {
+                const nextIds = Array.from(new Set([...questionIds, ...newIds]));
+                setQuestionIds(nextIds);
+                const extraMarks = summary.inserted.reduce(
+                  (s, item) => s + (item.marks || 0),
+                  0
+                );
+                await upsertTestPaperAsync({
+                  ...paper,
+                  subject: serializeSubjectList(subjectsList) || paper.subject,
+                  questionIds: nextIds,
+                  totalQuestions: nextIds.length,
+                  maxMarks:
+                    allPaperQuestions.reduce((s, item) => s + (item.marks || 0), 0) +
+                    extraMarks,
+                });
+              }
               setBanner({
                 type: "success",
-                text: `Imported ${savedList.length} question(s) into ${activeSubject}.`,
+                text: `CSV Import Complete for ${activeSubject} — Total: ${summary.totalRows} • Added: ${summary.addedCount} • Skipped Duplicates: ${summary.skippedCount}.`,
               });
+              return summary;
             }}
           />
         )}
