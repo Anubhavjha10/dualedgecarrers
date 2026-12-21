@@ -55,14 +55,6 @@ function clampStep(val: number): WizardStep {
   return 1;
 }
 
-function mapTestCatToCourseCat(
-  mc: "Engineering" | "Medical" | "Other"
-): CourseMainCategory {
-  if (mc === "Medical") return "Medical";
-  if (mc === "Other") return "Technical";
-  return "Engineering";
-}
-
 function AdminTestPaperWizardInner() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
@@ -71,9 +63,7 @@ function AdminTestPaperWizardInner() {
     authHydrated,
     testPapers,
     testCategories,
-    courseSubCategories,
     addTestCategory,
-    addCourseSubCategory,
     questions,
     upsertTestPaperAsync,
   } = usePlatform();
@@ -132,13 +122,7 @@ function AdminTestPaperWizardInner() {
     }
 
     if (isNew) {
-      setDraft(
-        createBlankTestPaper(
-          courseSubCategories.Engineering[0] ??
-            testCategories.Engineering[0] ??
-            ""
-        )
-      );
+      setDraft(createBlankTestPaper(testCategories.Engineering[0] ?? ""));
       setLocalChecked(true);
       return;
     }
@@ -161,7 +145,6 @@ function AdminTestPaperWizardInner() {
     draft,
     stepQuery,
     authHydrated,
-    courseSubCategories,
     testCategories,
   ]);
 
@@ -311,11 +294,9 @@ function AdminTestPaperWizardInner() {
 
   if (!draft) return null;
 
-  const mappedCourseCat = mapTestCatToCourseCat(draft.mainCategory);
   const catList = Array.from(
     new Map(
       [
-        ...(courseSubCategories[mappedCourseCat] || []),
         ...(testCategories[draft.mainCategory] || []),
         draft.examCategory.trim(),
       ]
@@ -406,13 +387,7 @@ function AdminTestPaperWizardInner() {
     clearLocalBuilderDraft(rawId);
     setRestoredFromLocal(false);
     if (isNew) {
-      setDraft(
-        createBlankTestPaper(
-          courseSubCategories.Engineering[0] ??
-            testCategories.Engineering[0] ??
-            ""
-        )
-      );
+      setDraft(createBlankTestPaper(testCategories.Engineering[0] ?? ""));
     } else if (existingPaper) {
       setDraft({
         ...existingPaper,
@@ -426,14 +401,23 @@ function AdminTestPaperWizardInner() {
     });
   };
 
-  const handleSaveNewCategory = () => {
+  const handleSaveNewCategory = async () => {
     const trimmed = newCategoryName.trim();
     if (!trimmed) return;
-    addTestCategory(draft.mainCategory, trimmed);
-    addCourseSubCategory(mapTestCatToCourseCat(draft.mainCategory), trimmed);
-    setDraft({ ...draft, examCategory: trimmed });
-    setNewCategoryName("");
-    setAddingCategory(false);
+    try {
+      await addTestCategory(draft.mainCategory, trimmed);
+      setDraft({ ...draft, examCategory: trimmed });
+      setNewCategoryName("");
+      setAddingCategory(false);
+    } catch (err) {
+      setStatusBanner({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Failed to save sub-category to backend.",
+      });
+    }
   };
 
   const addInstructionLine = () => {
@@ -683,14 +667,10 @@ function AdminTestPaperWizardInner() {
                           | "Engineering"
                           | "Medical"
                           | "Other";
-                        const mappedMc = mapTestCatToCourseCat(mc);
                         setDraft({
                           ...draft,
                           mainCategory: mc,
-                          examCategory:
-                            courseSubCategories[mappedMc]?.[0] ??
-                            testCategories[mc]?.[0] ??
-                            "",
+                          examCategory: testCategories[mc]?.[0] ?? "",
                         });
                         setAddingCategory(false);
                       }}

@@ -43,11 +43,6 @@ const ADMIN_NAV = [
     href: "/admin/applications",
     icon: ClipboardList,
   },
-  {
-    label: "Course Categories",
-    href: "/admin/course-categories",
-    icon: FolderTree,
-  },
   { label: "Packages Management", href: "/admin/packages", icon: Package },
   { label: "Tests & Series", href: "/admin/tests", icon: FileQuestion },
   { label: "Orders & Payments", href: "/admin/orders", icon: Receipt },

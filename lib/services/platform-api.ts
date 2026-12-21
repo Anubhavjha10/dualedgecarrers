@@ -1208,7 +1208,7 @@ function mapDifficultyToBackend(d: TestDifficulty): BackendTestDifficulty {
   }
 }
 
-function mapMainCatFromBackend(
+export function mapMainCatFromBackend(
   c: BackendTestMainCategory
 ): TestPaper["mainCategory"] {
   switch (c) {
@@ -1615,9 +1615,9 @@ export type BackendPackageCategory =
   | "TECHNICAL"
   | "ALL";
 
-export interface BackendCourseSubCategoryResponse {
+export interface BackendExamCategoryResponse {
   id: string;
-  mainCategory: BackendCourseMainCategory;
+  mainCategory: BackendTestMainCategory;
   name: string;
 }
 
@@ -1661,16 +1661,16 @@ export function mapCourseMainCategoryToBackend(
   }
 }
 
-export function mapBackendSubCategoriesToRecord(
-  items: BackendCourseSubCategoryResponse[]
-): Record<CourseMainCategory, string[]> {
-  const result: Record<CourseMainCategory, string[]> = {
+export function mapBackendExamCategoriesToRecord(
+  items: BackendExamCategoryResponse[]
+): { Engineering: string[]; Medical: string[]; Other: string[] } {
+  const result: { Engineering: string[]; Medical: string[]; Other: string[] } = {
     Engineering: [],
     Medical: [],
-    Technical: [],
+    Other: [],
   };
   for (const item of items) {
-    const key = mapCourseMainCategoryFromBackend(item.mainCategory);
+    const key = mapMainCatFromBackend(item.mainCategory);
     if (!result[key].includes(item.name)) {
       result[key].push(item.name);
     }
@@ -1723,33 +1723,33 @@ function toBackendPackagePayload(p: CoursePackage) {
   };
 }
 
-export async function getCourseSubCategoriesApi(): Promise<
-  BackendCourseSubCategoryResponse[]
+export async function getExamCategoriesApi(): Promise<
+  BackendExamCategoryResponse[]
 > {
-  return apiV1Request<BackendCourseSubCategoryResponse[]>(
-    "/api/v1/course-categories",
+  return apiV1Request<BackendExamCategoryResponse[]>(
+    "/api/v1/test-categories",
     { method: "GET", skipAuth: true }
   );
 }
 
-export async function addCourseSubCategoryApi(
-  main: CourseMainCategory,
+export async function createExamCategoryApi(
+  main: "Engineering" | "Medical" | "Other",
   name: string
-): Promise<BackendCourseSubCategoryResponse> {
-  return apiV1Request<BackendCourseSubCategoryResponse>(
-    "/api/v1/course-categories",
+): Promise<BackendExamCategoryResponse> {
+  return apiV1Request<BackendExamCategoryResponse>(
+    "/api/v1/test-categories",
     {
       method: "POST",
       body: JSON.stringify({
-        mainCategory: mapCourseMainCategoryToBackend(main),
+        mainCategory: mapMainCatToBackend(main),
         name,
       }),
     }
   );
 }
 
-export async function deleteCourseSubCategoryApi(id: string): Promise<void> {
-  await apiV1Request<null>(`/api/v1/course-categories/${id}`, {
+export async function deleteExamCategoryApi(id: string): Promise<void> {
+  await apiV1Request<null>(`/api/v1/test-categories/${id}`, {
     method: "DELETE",
   });
 }

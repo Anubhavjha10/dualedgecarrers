@@ -388,6 +388,10 @@ export default function AdminTestsStudio({
     "Engineering"
   );
   const [catName, setCatName] = useState("");
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [deletingCategoryKey, setDeletingCategoryKey] = useState<string | null>(
+    null
+  );
 
   const filteredPapers = useMemo(() => {
     const q = paperSearch.trim().toLowerCase();
@@ -483,11 +487,54 @@ export default function AdminTestsStudio({
     }
   };
 
-  const handleAddCategory = (e: React.FormEvent) => {
+  const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!catName.trim()) return;
-    addTestCategory(catGroup, catName);
-    setCatName("");
+    const trimmed = catName.trim();
+    if (!trimmed || savingCategory) return;
+    setSavingCategory(true);
+    try {
+      await addTestCategory(catGroup, trimmed);
+      setCatName("");
+      setToast({
+        type: "success",
+        message: `Added "${trimmed}" under ${catGroup} categories.`,
+      });
+    } catch (err) {
+      setToast({
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Failed to save category to backend.",
+      });
+    } finally {
+      setSavingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async (
+    grp: "Engineering" | "Medical" | "Other",
+    cat: string
+  ) => {
+    const key = `${grp}::${cat}`;
+    setDeletingCategoryKey(key);
+    try {
+      await deleteTestCategory(grp, cat);
+      setToast({
+        type: "success",
+        message: `Removed "${cat}" from ${grp} categories.`,
+      });
+    } catch (err) {
+      setToast({
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : `Failed to remove "${cat}" from backend.`,
+      });
+    } finally {
+      setDeletingCategoryKey(null);
+    }
   };
 
   const totalCategoryCount =
@@ -1291,10 +1338,15 @@ export default function AdminTestsStudio({
               </div>
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-2 bg-[#0D5EF4] text-white text-xs sm:text-sm font-bold px-6 py-2.5 rounded-full"
+                disabled={savingCategory || !catName.trim()}
+                className="inline-flex items-center justify-center gap-2 bg-[#0D5EF4] text-white text-xs sm:text-sm font-bold px-6 py-2.5 rounded-full disabled:opacity-60"
               >
-                <FolderPlus className="w-4 h-4" />
-                <span>Add Sub-Category</span>
+                {savingCategory ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FolderPlus className="w-4 h-4" />
+                )}
+                <span>{savingCategory ? "Saving..." : "Add Sub-Category"}</span>
               </button>
             </form>
 
@@ -1337,11 +1389,16 @@ export default function AdminTestsStudio({
                               <span className="truncate">{cat}</span>
                               <button
                                 type="button"
-                                onClick={() => deleteTestCategory(grp, cat)}
+                                disabled={deletingCategoryKey === `${grp}::${cat}`}
+                                onClick={() => void handleDeleteCategory(grp, cat)}
                                 title={`Remove ${cat}`}
-                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0 transition-colors"
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0 transition-colors disabled:opacity-50"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                {deletingCategoryKey === `${grp}::${cat}` ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                )}
                               </button>
                             </li>
                           ))}

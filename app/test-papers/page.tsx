@@ -30,7 +30,6 @@ export default function TestPapersPage() {
     currentUser,
     testPapers,
     testCategories,
-    courseSubCategories,
     testSeries,
     isItemPurchased,
   } = usePlatform();
@@ -61,19 +60,17 @@ export default function TestPapersPage() {
 
   const subCategoryOptions = useMemo(() => {
     if (mainFilter === "All") return [];
-    const courseKey = mainFilter === "Other" ? "Technical" : mainFilter;
     const fromTests = publishedTests
       .filter((t) => t.mainCategory === mainFilter && t.examCategory.trim())
       .map((t) => t.examCategory.trim());
     const merged = [
       ...fromTests,
       ...(testCategories[mainFilter] || []),
-      ...(courseSubCategories[courseKey] || []),
     ];
     return Array.from(
       new Map(merged.filter(Boolean).map((c) => [c.toLowerCase(), c])).values()
     );
-  }, [mainFilter, publishedTests, testCategories, courseSubCategories]);
+  }, [mainFilter, publishedTests, testCategories]);
 
   const filteredTests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

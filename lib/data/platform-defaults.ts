@@ -1,14 +1,4 @@
-import type {
-  CourseMainCategory,
-  StudentProfile,
-  WebsiteContentConfig,
-} from "@/lib/types/platform";
-
-export const EMPTY_COURSE_SUBCATEGORIES: Record<CourseMainCategory, string[]> = {
-  Engineering: [],
-  Medical: [],
-  Technical: [],
-};
+import type { StudentProfile, WebsiteContentConfig } from "@/lib/types/platform";
 
 export const EMPTY_TEST_CATEGORIES: {
   Engineering: string[];
