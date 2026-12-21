@@ -1,17 +1,21 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   ArrowUpRight,
+  CheckCircle2,
   Edit3,
   FileCheck2,
   FileQuestion,
   FolderPlus,
   HelpCircle,
   Layers,
+  Loader2,
   Plus,
+  RefreshCw,
   Search,
   Star,
   Trash2,
@@ -28,6 +32,90 @@ import type { TestQuestion, TestSeriesBundle } from "@/lib/types/platform";
 
 export type TestsStudioTab = "papers" | "series" | "questions" | "categories";
 
+const STUDIO_POLL_INTERVAL_MS = 12_000;
+const FOCUS_REVALIDATE_THROTTLE_MS = 4_000;
+
+interface TabLoadState {
+  loaded: boolean;
+  loading: boolean;
+  error: string | null;
+}
+
+const SECTION_LOADING_LABELS: Record<TestsStudioTab, string> = {
+  papers: "Loading Tests...",
+  series: "Loading Series Bundles...",
+  questions: "Loading Question Library...",
+  categories: "Loading Exam Categories...",
+};
+
+function SectionLoadingCard({
+  tab,
+  subtitle,
+}: {
+  tab: TestsStudioTab;
+  subtitle: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 shadow-sm space-y-6"
+    >
+      <div className="flex flex-col items-center text-center space-y-2.5">
+        <div className="w-11 h-11 rounded-2xl bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center">
+          <Loader2 className="w-5 h-5 animate-spin" />
+        </div>
+        <h3 className="text-sm sm:text-base font-bold text-[#0B1C39]">
+          {SECTION_LOADING_LABELS[tab]}
+        </h3>
+        <p className="text-xs text-[#5C6B7F] max-w-md">{subtitle}</p>
+      </div>
+
+      <div className="space-y-2.5 max-w-3xl mx-auto" aria-hidden="true">
+        {[0, 1, 2].map((idx) => (
+          <div
+            key={idx}
+            className="h-12 rounded-xl bg-[#F3F6FA] animate-pulse border border-slate-100"
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SectionErrorCard({
+  message,
+  retrying,
+  onRetry,
+}: {
+  message: string;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center shadow-sm space-y-3">
+      <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+        <AlertCircle className="w-5 h-5" />
+      </div>
+      <h3 className="text-sm sm:text-base font-bold text-[#0B1C39]">
+        Unable to Load Section Data
+      </h3>
+      <p className="text-xs sm:text-sm text-[#5C6B7F] max-w-md mx-auto">
+        {message}
+      </p>
+      <button
+        type="button"
+        disabled={retrying}
+        onClick={onRetry}
+        className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-55 text-white text-xs font-bold px-5 py-2.5 rounded-full transition-colors"
+      >
+        <RefreshCw className={`w-3.5 h-3.5 ${retrying ? "animate-spin" : ""}`} />
+        <span>{retrying ? "Retrying..." : "Retry"}</span>
+      </button>
+    </div>
+  );
+}
+
 export default function AdminTestsStudio({
   initialTab = "papers",
 }: {
@@ -35,6 +123,8 @@ export default function AdminTestsStudio({
 }) {
   const router = useRouter();
   const {
+    currentUser,
+    authHydrated,
     testPapers,
     testCategories,
     addTestCategory,
@@ -45,11 +135,187 @@ export default function AdminTestsStudio({
     upsertQuestionAsync,
     deleteQuestion,
     bulkImportQuestionsWithSummaryAsync,
+    refreshTestsStudioSectionAsync,
     testSeries,
-    upsertTestSeries,
+    upsertTestSeriesAsync,
   } = usePlatform();
 
   const [activeTab, setActiveTab] = useState<TestsStudioTab>(initialTab);
+  const activeTabRef = useRef<TestsStudioTab>(initialTab);
+  activeTabRef.current = activeTab;
+
+  // Per-section loading / error / sync tracking
+  const [sectionStatus, setSectionStatus] = useState<
+    Record<TestsStudioTab, TabLoadState>
+  >({
+    papers: { loaded: false, loading: true, error: null },
+    series: { loaded: false, loading: true, error: null },
+    questions: { loaded: false, loading: true, error: null },
+    categories: { loaded: false, loading: true, error: null },
+  });
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
+  const [syncNotice, setSyncNotice] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [navigatingPaperId, setNavigatingPaperId] = useState<string | null>(
+    null
+  );
+
+  const mountedRef = useRef(true);
+  const inFlightScopesRef = useRef<Record<string, boolean>>({});
+  const lastSyncMsRef = useRef(0);
+  const scopeSeqRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const syncSection = useCallback(
+    async (
+      targetScope: TestsStudioTab | "all",
+      mode: "initial" | "manual" | "poll" | "retry"
+    ) => {
+      if (!authHydrated || currentUser?.role !== "admin") return;
+      if (inFlightScopesRef.current[targetScope]) return;
+      if (mode === "poll" && targetScope !== "all" && inFlightScopesRef.current.all) {
+        return;
+      }
+
+      inFlightScopesRef.current[targetScope] = true;
+      const seq = (scopeSeqRef.current[targetScope] ?? 0) + 1;
+      scopeSeqRef.current[targetScope] = seq;
+
+      if (mode === "manual") {
+        setManualRefreshing(true);
+        setSyncNotice(null);
+      } else if (mode === "initial" || mode === "retry") {
+        const tab = targetScope === "all" ? activeTabRef.current : targetScope;
+        setSectionStatus((prev) => ({
+          ...prev,
+          [tab]: { ...prev[tab], loading: true, error: null },
+        }));
+      }
+
+      try {
+        await refreshTestsStudioSectionAsync(targetScope);
+        if (!mountedRef.current || seq !== scopeSeqRef.current[targetScope]) return;
+
+        const nowMs = Date.now();
+        lastSyncMsRef.current = nowMs;
+        const timeStr = new Date(nowMs).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+        setLastSyncedAt(timeStr);
+
+        if (targetScope === "all") {
+          setSectionStatus({
+            papers: { loaded: true, loading: false, error: null },
+            series: { loaded: true, loading: false, error: null },
+            questions: { loaded: true, loading: false, error: null },
+            categories: { loaded: true, loading: false, error: null },
+          });
+        } else {
+          setSectionStatus((prev) => ({
+            ...prev,
+            [targetScope]: { loaded: true, loading: false, error: null },
+          }));
+        }
+
+        if (mode === "manual") {
+          setSyncNotice({
+            type: "success",
+            text: `Synced latest Test Papers, Series Bundles, and Question Library (${timeStr}).`,
+          });
+        } else if (mode === "retry") {
+          setSyncNotice(null);
+        }
+      } catch (err) {
+        if (!mountedRef.current || seq !== scopeSeqRef.current[targetScope]) return;
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Unable to fetch the latest Test & Series data from server.";
+
+        if (targetScope !== "all") {
+          setSectionStatus((prev) => ({
+            ...prev,
+            [targetScope]: {
+              ...prev[targetScope],
+              loading: false,
+              error: msg,
+            },
+          }));
+        }
+        if (mode === "manual" || mode === "poll") {
+          setSyncNotice({
+            type: "error",
+            text: msg,
+          });
+        }
+      } finally {
+        inFlightScopesRef.current[targetScope] = false;
+        if (mode === "manual" && mountedRef.current) {
+          setManualRefreshing(false);
+        }
+      }
+    },
+    [authHydrated, currentUser?.role, refreshTestsStudioSectionAsync]
+  );
+
+  // Trigger initial section load whenever Studio opens or admin switches to an unloaded tab
+  useEffect(() => {
+    if (!authHydrated) return;
+    if (currentUser?.role !== "admin") {
+      setSectionStatus((prev) => ({
+        ...prev,
+        [activeTab]: { ...prev[activeTab], loading: false, loaded: true },
+      }));
+      return;
+    }
+    if (!sectionStatus[activeTab].loaded && !sectionStatus[activeTab].error) {
+      void syncSection(activeTab, "initial");
+    }
+  }, [authHydrated, currentUser?.role, activeTab, sectionStatus, syncSection]);
+
+  // Auto-poll active tab every 12s & revalidate immediately on tab visibility/focus
+  useEffect(() => {
+    if (!authHydrated || currentUser?.role !== "admin") return;
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncSection(activeTabRef.current, "poll");
+      }
+    }, STUDIO_POLL_INTERVAL_MS);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastSyncMsRef.current < FOCUS_REVALIDATE_THROTTLE_MS) {
+        return;
+      }
+      void syncSection(activeTabRef.current, "poll");
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+    };
+  }, [authHydrated, currentUser?.role, syncSection]);
+
+  const handleManualRefresh = () => {
+    if (manualRefreshing || inFlightScopesRef.current.all) return;
+    void syncSection("all", "manual");
+  };
 
   // Test Papers filters
   const [paperSearch, setPaperSearch] = useState("");
@@ -79,6 +345,8 @@ export default function AdminTestsStudio({
     null
   );
   const [seriesPaperSearch, setSeriesPaperSearch] = useState("");
+  const [savingSeries, setSavingSeries] = useState(false);
+  const [seriesModalError, setSeriesModalError] = useState("");
 
   // Exam Categories state
   const [catGroup, setCatGroup] = useState<"Engineering" | "Medical" | "Other">(
@@ -133,6 +401,7 @@ export default function AdminTestsStudio({
 
   const openSeriesModal = (bundle?: TestSeriesBundle) => {
     setSeriesPaperSearch("");
+    setSeriesModalError("");
     setEditingSeries(
       bundle
         ? { ...bundle, testPaperIds: [...bundle.testPaperIds] }
@@ -160,11 +429,23 @@ export default function AdminTestsStudio({
     });
   };
 
-  const handleSaveSeries = (e: React.FormEvent) => {
+  const handleSaveSeries = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingSeries || !editingSeries.title.trim()) return;
-    upsertTestSeries(editingSeries);
-    setEditingSeries(null);
+    if (!editingSeries || !editingSeries.title.trim() || savingSeries) return;
+    setSeriesModalError("");
+    setSavingSeries(true);
+    try {
+      await upsertTestSeriesAsync(editingSeries);
+      setEditingSeries(null);
+    } catch (err) {
+      setSeriesModalError(
+        err instanceof Error
+          ? err.message
+          : "Unable to save test series bundle right now."
+      );
+    } finally {
+      setSavingSeries(false);
+    }
   };
 
   const handleAddCategory = (e: React.FormEvent) => {
@@ -263,14 +544,73 @@ export default function AdminTestsStudio({
             })}
           </div>
 
-          <Link
-            href="/admin/tests/new"
-            className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-sm transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Test Paper</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {lastSyncedAt && (
+              <span className="hidden xl:inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5C6B7F] px-2.5 py-1 rounded-lg bg-[#FAFCFF] border border-slate-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span>Synced {lastSyncedAt}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={manualRefreshing || sectionStatus[activeTab].loading}
+              onClick={handleManualRefresh}
+              title="Refresh latest Test Papers, Series Bundles, and Question Library"
+              className="inline-flex items-center gap-1.5 bg-[#EFF7FF] hover:bg-blue-100 disabled:opacity-55 text-[#0D5EF4] text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl transition-colors"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${manualRefreshing ? "animate-spin" : ""}`}
+              />
+              <span>{manualRefreshing ? "Refreshing..." : "Refresh"}</span>
+            </button>
+            <Link
+              href="/admin/tests/new"
+              className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-sm transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Test Paper</span>
+            </Link>
+          </div>
         </div>
+
+        {/* Manual Refresh / Live Sync Feedback Banner */}
+        {syncNotice && (
+          <div
+            className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-semibold ${
+              syncNotice.type === "success"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : "bg-rose-50 border-rose-200 text-rose-700"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {syncNotice.type === "success" ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
+              <span>{syncNotice.text}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {syncNotice.type === "error" && (
+                <button
+                  type="button"
+                  onClick={() => void syncSection(activeTab, "retry")}
+                  className="px-3 py-1 rounded-full bg-white border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100"
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSyncNotice(null)}
+                aria-label="Dismiss sync notice"
+                className="p-1 opacity-70 hover:opacity-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* TAB 1: TEST PAPERS */}
         {activeTab === "papers" && (
@@ -354,7 +694,19 @@ export default function AdminTestsStudio({
               </div>
             </div>
 
-            {filteredPapers.length === 0 ? (
+            {!authHydrated ||
+            (sectionStatus.papers.loading && !sectionStatus.papers.loaded) ? (
+              <SectionLoadingCard
+                tab="papers"
+                subtitle="Fetching published and draft test papers..."
+              />
+            ) : sectionStatus.papers.error && !sectionStatus.papers.loaded ? (
+              <SectionErrorCard
+                message={sectionStatus.papers.error}
+                retrying={sectionStatus.papers.loading}
+                onRetry={() => void syncSection("papers", "retry")}
+              />
+            ) : filteredPapers.length === 0 ? (
               <EmptyState
                 icon={FileQuestion}
                 title={
@@ -385,11 +737,18 @@ export default function AdminTestsStudio({
                     <tbody className="divide-y divide-slate-100">
                       {filteredPapers.map((t) => {
                         const builderHref = `/admin/tests/${encodeURIComponent(t.id)}`;
+                        const isNavigating = navigatingPaperId === t.id;
                         return (
                           <tr
                             key={t.id}
-                            onClick={() => router.push(builderHref)}
-                            className="cursor-pointer hover:bg-[#FAFCFF] transition-colors align-middle"
+                            onClick={() => {
+                              if (navigatingPaperId) return;
+                              setNavigatingPaperId(t.id);
+                              router.push(builderHref);
+                            }}
+                            className={`cursor-pointer hover:bg-[#FAFCFF] transition-colors align-middle ${
+                              isNavigating ? "opacity-60 pointer-events-none" : ""
+                            }`}
                           >
                             <td className="py-4 px-5 max-w-xs">
                               <div className="font-bold text-[#0B1C39] truncate">
@@ -520,7 +879,19 @@ export default function AdminTestsStudio({
               </button>
             </div>
 
-            {testSeries.length === 0 ? (
+            {!authHydrated ||
+            (sectionStatus.series.loading && !sectionStatus.series.loaded) ? (
+              <SectionLoadingCard
+                tab="series"
+                subtitle="Fetching test series bundles and bundled test papers..."
+              />
+            ) : sectionStatus.series.error && !sectionStatus.series.loaded ? (
+              <SectionErrorCard
+                message={sectionStatus.series.error}
+                retrying={sectionStatus.series.loading}
+                onRetry={() => void syncSection("series", "retry")}
+              />
+            ) : testSeries.length === 0 ? (
               <EmptyState
                 icon={FileCheck2}
                 title="No test series bundles created yet"
@@ -546,9 +917,17 @@ export default function AdminTestsStudio({
                           <button
                             type="button"
                             onClick={() =>
-                              upsertTestSeries({
+                              void upsertTestSeriesAsync({
                                 ...b,
                                 isPublished: !b.isPublished,
+                              }).catch((err) => {
+                                setSyncNotice({
+                                  type: "error",
+                                  text:
+                                    err instanceof Error
+                                      ? err.message
+                                      : "Unable to update test series status.",
+                                });
                               })
                             }
                             className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
@@ -719,7 +1098,21 @@ export default function AdminTestsStudio({
               />
             )}
 
-            {filteredQuestions.length === 0 ? (
+            {!authHydrated ||
+            (sectionStatus.questions.loading &&
+              !sectionStatus.questions.loaded) ? (
+              <SectionLoadingCard
+                tab="questions"
+                subtitle="Fetching Question Library records, topics, and difficulty metadata..."
+              />
+            ) : sectionStatus.questions.error &&
+              !sectionStatus.questions.loaded ? (
+              <SectionErrorCard
+                message={sectionStatus.questions.error}
+                retrying={sectionStatus.questions.loading}
+                onRetry={() => void syncSection("questions", "retry")}
+              />
+            ) : filteredQuestions.length === 0 ? (
               <EmptyState
                 icon={HelpCircle}
                 title={
@@ -870,44 +1263,60 @@ export default function AdminTestsStudio({
               </button>
             </form>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {(["Engineering", "Medical", "Other"] as const).map((grp) => (
-                <div
-                  key={grp}
-                  className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm"
-                >
-                  <h2 className="text-base font-bold text-[#0B1C39] pb-3 border-b border-slate-100">
-                    {grp} ({testCategories[grp].length})
-                  </h2>
-                  <div className="mt-4 space-y-2 text-sm">
-                    {testCategories[grp].length === 0 ? (
-                      <p className="text-xs text-[#5C6B7F]">
-                        No exam sub-categories added yet.
-                      </p>
-                    ) : (
-                      <ul className="space-y-2">
-                        {testCategories[grp].map((cat) => (
-                          <li
-                            key={cat}
-                            className="px-3.5 py-2.5 rounded-xl bg-[#FAFCFF] border border-slate-200/80 flex items-center justify-between gap-2 font-semibold text-[#0B1C39]"
-                          >
-                            <span className="truncate">{cat}</span>
-                            <button
-                              type="button"
-                              onClick={() => deleteTestCategory(grp, cat)}
-                              title={`Remove ${cat}`}
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0 transition-colors"
+            {!authHydrated ||
+            (sectionStatus.categories.loading &&
+              !sectionStatus.categories.loaded) ? (
+              <SectionLoadingCard
+                tab="categories"
+                subtitle="Fetching Engineering, Medical, and Other exam sub-categories..."
+              />
+            ) : sectionStatus.categories.error &&
+              !sectionStatus.categories.loaded ? (
+              <SectionErrorCard
+                message={sectionStatus.categories.error}
+                retrying={sectionStatus.categories.loading}
+                onRetry={() => void syncSection("categories", "retry")}
+              />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {(["Engineering", "Medical", "Other"] as const).map((grp) => (
+                  <div
+                    key={grp}
+                    className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm"
+                  >
+                    <h2 className="text-base font-bold text-[#0B1C39] pb-3 border-b border-slate-100">
+                      {grp} ({testCategories[grp].length})
+                    </h2>
+                    <div className="mt-4 space-y-2 text-sm">
+                      {testCategories[grp].length === 0 ? (
+                        <p className="text-xs text-[#5C6B7F]">
+                          No exam sub-categories added yet.
+                        </p>
+                      ) : (
+                        <ul className="space-y-2">
+                          {testCategories[grp].map((cat) => (
+                            <li
+                              key={cat}
+                              className="px-3.5 py-2.5 rounded-xl bg-[#FAFCFF] border border-slate-200/80 flex items-center justify-between gap-2 font-semibold text-[#0B1C39]"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                              <span className="truncate">{cat}</span>
+                              <button
+                                type="button"
+                                onClick={() => deleteTestCategory(grp, cat)}
+                                title={`Remove ${cat}`}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1093,21 +1502,30 @@ export default function AdminTestsStudio({
                 />
                 <span>Published on Public Website</span>
               </label>
+
+              {seriesModalError && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                  {seriesModalError}
+                </div>
+              )}
             </div>
 
             <div className="shrink-0 px-6 py-3.5 bg-[#FAFCFF] border-t border-slate-100 flex justify-end gap-2">
               <button
                 type="button"
+                disabled={savingSeries}
                 onClick={() => setEditingSeries(null)}
-                className="px-5 py-2 rounded-full bg-white border border-slate-200 text-xs font-bold text-[#0B1C39]"
+                className="px-5 py-2 rounded-full bg-white border border-slate-200 disabled:opacity-50 text-xs font-bold text-[#0B1C39]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-6 py-2 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold"
+                disabled={savingSeries}
+                className="inline-flex items-center gap-1.5 px-6 py-2 rounded-full bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-55 text-white text-xs font-bold"
               >
-                Save Series
+                {savingSeries && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{savingSeries ? "Saving..." : "Save Series"}</span>
               </button>
             </div>
           </form>

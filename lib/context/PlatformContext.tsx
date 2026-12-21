@@ -287,8 +287,12 @@ interface PlatformContextValue {
     newQuestions: TestQuestion[]
   ) => Promise<BulkImportQuestionsSummary>;
   refreshQuestionsAsync: () => Promise<BackendTestQuestionResponse[]>;
+  refreshTestsStudioSectionAsync: (
+    scope: "all" | "papers" | "series" | "questions" | "categories"
+  ) => Promise<void>;
   testSeries: TestSeriesBundle[];
   upsertTestSeries: (bundle: TestSeriesBundle) => void;
+  upsertTestSeriesAsync: (bundle: TestSeriesBundle) => Promise<TestSeriesBundle>;
   results: TestResult[];
   submitTestAttempt: (payload: {
     testPaperId: string;
@@ -1418,13 +1422,83 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const refreshQuestionsAsync = async (): Promise<
+  const refreshQuestionsAsync = useCallback(async (): Promise<
     BackendTestQuestionResponse[]
   > => {
     const raw = await getQuestionsApi();
     setQuestions(raw.map(mapBackendQuestionToFrontend));
     return raw;
-  };
+  }, []);
+
+  const refreshTestsStudioSectionAsync = useCallback(
+    async (
+      scope: "all" | "papers" | "series" | "questions" | "categories"
+    ): Promise<void> => {
+      const fetchPapers = async () => {
+        const rawPapers = await getTestPapersApi(true);
+        const mappedPapers = rawPapers.map(mapBackendTestPaperToFrontend);
+        setTestPapers(mappedPapers);
+        setTestCategories((prev) => {
+          const next = {
+            Engineering: [...prev.Engineering],
+            Medical: [...prev.Medical],
+            Other: [...prev.Other],
+          };
+          for (const p of mappedPapers) {
+            const cat = p.examCategory.trim();
+            if (cat && !next[p.mainCategory].includes(cat)) {
+              next[p.mainCategory].push(cat);
+            }
+          }
+          return next;
+        });
+      };
+
+      const fetchSeries = async () => {
+        const rawSeries = await getTestSeriesApi(true);
+        setTestSeries(rawSeries.map(mapBackendTestSeriesToFrontend));
+      };
+
+      const fetchSubCategories = async () => {
+        const subCats = await getCourseSubCategoriesApi();
+        setCourseSubCategoryItems(subCats);
+        setCourseSubCategories(mapBackendSubCategoriesToRecord(subCats));
+      };
+
+      if (scope === "papers") {
+        await fetchPapers();
+        return;
+      }
+      if (scope === "series") {
+        await Promise.all([fetchSeries(), fetchPapers()]);
+        return;
+      }
+      if (scope === "questions") {
+        await refreshQuestionsAsync();
+        return;
+      }
+      if (scope === "categories") {
+        await Promise.all([fetchPapers(), fetchSubCategories()]);
+        return;
+      }
+
+      const settled = await Promise.allSettled([
+        fetchPapers(),
+        fetchSeries(),
+        refreshQuestionsAsync(),
+        fetchSubCategories(),
+      ]);
+      const firstRejected = settled.find(
+        (res): res is PromiseRejectedResult => res.status === "rejected"
+      );
+      if (firstRejected) {
+        throw firstRejected.reason instanceof Error
+          ? firstRejected.reason
+          : new Error("Failed to sync Test & Series data from server.");
+      }
+    },
+    [refreshQuestionsAsync]
+  );
 
   const bulkImportQuestionsWithSummaryAsync = async (
     newQuestions: TestQuestion[]
@@ -1583,25 +1657,28 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     void bulkImportQuestionsAsync(newQuestions).catch(() => {});
   };
 
-  const upsertTestSeries = (bundle: TestSeriesBundle) => {
+  const upsertTestSeriesAsync = async (
+    bundle: TestSeriesBundle
+  ): Promise<TestSeriesBundle> => {
     const isUuid = UUID_REGEX.test(bundle.id);
     setTestSeries((prev) => {
       const exists = prev.some((b) => b.id === bundle.id);
       if (exists) return prev.map((b) => (b.id === bundle.id ? bundle : b));
       return [bundle, ...prev];
     });
-    const req = isUuid
+    const saved = await (isUuid
       ? updateTestSeriesApi(bundle.id, bundle)
-      : createTestSeriesApi(bundle);
-    void req
-      .then((saved) => {
-        const mapped = mapBackendTestSeriesToFrontend(saved);
-        setTestSeries((prev) => [
-          mapped,
-          ...prev.filter((b) => b.id !== bundle.id && b.id !== mapped.id),
-        ]);
-      })
-      .catch(() => {});
+      : createTestSeriesApi(bundle));
+    const mapped = mapBackendTestSeriesToFrontend(saved);
+    setTestSeries((prev) => [
+      mapped,
+      ...prev.filter((b) => b.id !== bundle.id && b.id !== mapped.id),
+    ]);
+    return mapped;
+  };
+
+  const upsertTestSeries = (bundle: TestSeriesBundle) => {
+    void upsertTestSeriesAsync(bundle).catch(() => {});
   };
 
   const submitTestAttempt: PlatformContextValue["submitTestAttempt"] = async ({
@@ -2181,8 +2258,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         bulkImportQuestionsAsync,
         bulkImportQuestionsWithSummaryAsync,
         refreshQuestionsAsync,
+        refreshTestsStudioSectionAsync,
         testSeries,
         upsertTestSeries,
+        upsertTestSeriesAsync,
         results,
         submitTestAttempt,
         isItemPurchased,
