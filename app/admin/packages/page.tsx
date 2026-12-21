@@ -15,13 +15,12 @@ export default function AdminPackagesPage() {
   const openModal = (pkg?: CoursePackage) => {
     setEditing(
       pkg
-        ? { ...pkg, includedCourseIds: [] }
+        ? { ...pkg }
         : {
             id: `pkg-${Date.now()}`,
             title: "",
             category: "Engineering",
             description: "",
-            includedCourseIds: [],
             includedTestIds: [],
             duration: "6 Months",
             originalPrice: 14999,
@@ -46,7 +45,7 @@ export default function AdminPackagesPage() {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing || !editing.title.trim()) return;
-    upsertPackage({ ...editing, includedCourseIds: [] });
+    upsertPackage(editing);
     setEditing(null);
   };
 
@@ -178,6 +177,7 @@ export default function AdminPackagesPage() {
                 >
                   <option value="Engineering">Engineering</option>
                   <option value="Medical">Medical</option>
+                  <option value="Other">Other</option>
                   <option value="All">All</option>
                 </select>
               </div>

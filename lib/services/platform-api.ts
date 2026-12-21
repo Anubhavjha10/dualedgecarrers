@@ -1608,11 +1608,11 @@ export async function updateTestSeriesApi(
 
 import type { CourseMainCategory, CoursePackage } from "@/lib/types/platform";
 
-export type BackendCourseMainCategory = "ENGINEERING" | "MEDICAL" | "TECHNICAL";
+export type BackendCourseMainCategory = "ENGINEERING" | "MEDICAL" | "OTHER";
 export type BackendPackageCategory =
   | "ENGINEERING"
   | "MEDICAL"
-  | "TECHNICAL"
+  | "OTHER"
   | "ALL";
 
 export interface BackendExamCategoryResponse {
@@ -1626,7 +1626,6 @@ export interface BackendCoursePackageResponse {
   title: string;
   category: BackendPackageCategory;
   description: string | null;
-  includedCourseIds: string[];
   includedTestIds: string[];
   duration: string | null;
   originalPrice: number;
@@ -1641,8 +1640,8 @@ export function mapCourseMainCategoryFromBackend(
   switch (cat) {
     case "MEDICAL":
       return "Medical";
-    case "TECHNICAL":
-      return "Technical";
+    case "OTHER":
+      return "Other";
     default:
       return "Engineering";
   }
@@ -1654,8 +1653,8 @@ export function mapCourseMainCategoryToBackend(
   switch (cat) {
     case "Medical":
       return "MEDICAL";
-    case "Technical":
-      return "TECHNICAL";
+    case "Other":
+      return "OTHER";
     default:
       return "ENGINEERING";
   }
@@ -1686,15 +1685,14 @@ export function mapBackendCoursePackageToFrontend(
       ? "All"
       : p.category === "MEDICAL"
         ? "Medical"
-        : p.category === "TECHNICAL"
-          ? "Technical"
+        : p.category === "OTHER"
+          ? "Other"
           : "Engineering";
   return {
     id: p.id,
     title: p.title,
     category: cat,
     description: p.description ?? "",
-    includedCourseIds: p.includedCourseIds ?? [],
     includedTestIds: p.includedTestIds ?? [],
     duration: p.duration ?? "",
     originalPrice: p.originalPrice,
@@ -1713,7 +1711,6 @@ function toBackendPackagePayload(p: CoursePackage) {
     title: p.title,
     category,
     description: p.description,
-    includedCourseIds: [],
     includedTestIds: p.includedTestIds,
     duration: p.duration,
     originalPrice: p.originalPrice,

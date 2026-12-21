@@ -30,7 +30,6 @@ import EmptyState from "@/components/ui/EmptyState";
 import TestBuilderStepper from "@/components/admin/TestBuilderStepper";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type {
-  CourseMainCategory,
   TestDifficulty,
   TestPaper,
   TestQuestion,

@@ -392,6 +392,10 @@ export default function AdminTestsStudio({
   const [deletingCategoryKey, setDeletingCategoryKey] = useState<string | null>(
     null
   );
+  const [deletingCategory, setDeletingCategory] = useState<{
+    grp: "Engineering" | "Medical" | "Other";
+    cat: string;
+  } | null>(null);
 
   const filteredPapers = useMemo(() => {
     const q = paperSearch.trim().toLowerCase();
@@ -512,10 +516,9 @@ export default function AdminTestsStudio({
     }
   };
 
-  const handleDeleteCategory = async (
-    grp: "Engineering" | "Medical" | "Other",
-    cat: string
-  ) => {
+  const handleConfirmDeleteCategory = async () => {
+    if (!deletingCategory) return;
+    const { grp, cat } = deletingCategory;
     const key = `${grp}::${cat}`;
     setDeletingCategoryKey(key);
     try {
@@ -524,6 +527,7 @@ export default function AdminTestsStudio({
         type: "success",
         message: `Removed "${cat}" from ${grp} categories.`,
       });
+      setDeletingCategory(null);
     } catch (err) {
       setToast({
         type: "error",
@@ -1390,7 +1394,7 @@ export default function AdminTestsStudio({
                               <button
                                 type="button"
                                 disabled={deletingCategoryKey === `${grp}::${cat}`}
-                                onClick={() => void handleDeleteCategory(grp, cat)}
+                                onClick={() => setDeletingCategory({ grp, cat })}
                                 title={`Remove ${cat}`}
                                 className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0 transition-colors disabled:opacity-50"
                               >
@@ -1412,6 +1416,69 @@ export default function AdminTestsStudio({
           </div>
         )}
       </div>
+
+      {/* Delete Category Confirmation Modal */}
+      {deletingCategory && (
+        <div
+          className="fixed inset-0 z-50 bg-[#05283B]/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!deletingCategoryKey) setDeletingCategory(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold text-[#0B1C39]">
+                  Delete Category?
+                </h3>
+                <p className="mt-1 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
+                  Are you sure you want to delete{" "}
+                  <strong className="text-[#0B1C39]">
+                    {deletingCategory.cat}
+                  </strong>{" "}
+                  from{" "}
+                  <strong className="text-[#0B1C39]">
+                    {deletingCategory.grp}
+                  </strong>
+                  ? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={Boolean(deletingCategoryKey)}
+                onClick={() => setDeletingCategory(null)}
+                className="px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0B1C39] disabled:opacity-60 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingCategoryKey)}
+                onClick={() => void handleConfirmDeleteCategory()}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold disabled:opacity-60 transition-colors"
+              >
+                {deletingCategoryKey ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                <span>
+                  {deletingCategoryKey ? "Deleting..." : "Delete Category"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Test Paper Confirmation Modal */}
       {deletingPaper && (

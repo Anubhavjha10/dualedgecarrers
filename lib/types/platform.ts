@@ -96,14 +96,13 @@ export interface Inquiry {
   internalNotes?: string;
 }
 
-export type CourseMainCategory = "Engineering" | "Medical" | "Technical";
+export type CourseMainCategory = "Engineering" | "Medical" | "Other";
 
 export interface CoursePackage {
   id: string;
   title: string;
   category: CourseMainCategory | "All";
   description: string;
-  includedCourseIds: string[];
   includedTestIds: string[];
   duration: string;
   originalPrice: number;
