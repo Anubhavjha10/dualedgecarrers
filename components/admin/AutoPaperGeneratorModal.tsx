@@ -357,11 +357,10 @@ export default function AutoPaperGeneratorModal({
                     </span>
                   </div>
                   <p className="text-xs text-rose-800">
-                    Topic-wise counts could not be fulfilled even after checking
-                    secondary difficulties (
-                    {preview.difficultyPriority.join(" → ")}). Unrelated topics
-                    are never used. Add the missing questions below to publish a
-                    complete {rule.examLabel} paper:
+                    The entire {activeSubject} Question Library has fewer unique
+                    questions than required ({preview.totalRequired}) even after
+                    checking all difficulties ({preview.difficultyPriority.join(" → ")})
+                    and cross-topic replacements within {activeSubject}.
                   </p>
                   <ul className="max-h-28 overflow-y-auto clean-scrollbar text-xs text-rose-900 space-y-1 list-disc pl-5">
                     {preview.shortageMessages.map((msg, i) => (
@@ -376,7 +375,11 @@ export default function AutoPaperGeneratorModal({
                     <span>
                       Selected {preview.totalRequired} {activeSubject} questions
                       matching {rule.examLabel} rules (Preferred:{" "}
-                      {paper.difficulty}).
+                      {paper.difficulty}
+                      {preview.totalReplaced > 0
+                        ? ` • ${preview.totalReplaced} via same-subject fallback`
+                        : ""}
+                      ).
                     </span>
                   </div>
                   <span className="text-xs font-semibold text-emerald-800">
@@ -384,6 +387,40 @@ export default function AutoPaperGeneratorModal({
                     {preview.difficultyBreakdown.Moderate} Moderate •{" "}
                     {preview.difficultyBreakdown.Hard} Hard
                   </span>
+                </div>
+              )}
+
+              {/* Topic Substitutions Notice */}
+              {preview.substitutions.length > 0 && (
+                <div className="rounded-2xl bg-[#EFF7FF] border border-[#CFE3FF] p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#0B1C39]">
+                    <RefreshCw className="w-4 h-4 text-[#0D5EF4] shrink-0" />
+                    <span>
+                      Same-Subject Topic Substitutions ({preview.totalReplaced}{" "}
+                      replacement question(s))
+                    </span>
+                  </div>
+                  <ul className="max-h-32 overflow-y-auto clean-scrollbar space-y-1 text-xs text-[#0B1C39]">
+                    {preview.substitutions.map((sub) => (
+                      <li key={sub.originalTopic}>
+                        <strong>{sub.originalTopic}</strong> (needed{" "}
+                        {sub.missingCount} more, {sub.originalAvailable}{" "}
+                        available) →{" "}
+                        {sub.replacedCount > 0 ? (
+                          <span>
+                            filled {sub.replacedCount} from{" "}
+                            {sub.donorTopics
+                              .map((d) => `${d.donorTopic} (${d.count})`)
+                              .join(", ")}
+                          </span>
+                        ) : (
+                          <span className="text-rose-700 font-semibold">
+                            no unused {activeSubject} questions available
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
 
@@ -464,6 +501,14 @@ export default function AutoPaperGeneratorModal({
                                     {row.matchedLibraryTopics.join(", ")}
                                   </div>
                                 )}
+                              {row.replacedFromTopics.length > 0 && (
+                                <div className="text-[11px] font-semibold text-[#0D5EF4] mt-0.5">
+                                  Replacement from:{" "}
+                                  {row.replacedFromTopics
+                                    .map((d) => `${d.donorTopic} (${d.count})`)
+                                    .join(", ")}
+                                </div>
+                              )}
                             </td>
                             <td className="py-2.5 px-3 text-center font-bold text-[#0B1C39]">
                               {row.required}
@@ -473,11 +518,21 @@ export default function AutoPaperGeneratorModal({
                             </td>
                             <td className="py-2.5 px-3 text-center font-extrabold text-[#0D5EF4]">
                               {row.selected}
+                              {row.replacementCount > 0 && (
+                                <span className="block text-[10px] font-semibold text-[#5C6B7F]">
+                                  ({row.directSelected} + {row.replacementCount}{" "}
+                                  fallback)
+                                </span>
+                              )}
                             </td>
                             <td className="py-2.5 px-4 text-right">
                               {row.status === "Complete" ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
                                   Complete
+                                </span>
+                              ) : row.status === "Replaced" ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4] border border-[#CFE3FF] text-[11px] font-bold">
+                                  Replaced ({row.replacementCount})
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">
@@ -512,6 +567,11 @@ export default function AutoPaperGeneratorModal({
                           <span className="text-[#5C6B7F]">
                             • {q.strictDifficulty}
                           </span>
+                          {q.replacementForTopic && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                              Replacement for {q.replacementForTopic}
+                            </span>
+                          )}
                         </div>
                         <span className="text-[#5C6B7F]">
                           +{q.marks} / -{q.negativeMarks}

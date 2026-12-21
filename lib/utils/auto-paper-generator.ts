@@ -28,6 +28,22 @@ export interface AllocatedTopicRule extends ExamTopicWeightRule {
 export interface StrictLibraryQuestion extends TestQuestion {
   strictDifficulty: TestDifficulty | null;
   rawDifficultyValue: string;
+  /** Set when selected from another topic of the same subject to cover a topic shortage */
+  replacementForTopic?: string;
+}
+
+export interface TopicReplacementSource {
+  donorTopic: string;
+  count: number;
+}
+
+export interface TopicSubstitutionSummary {
+  originalTopic: string;
+  required: number;
+  originalAvailable: number;
+  missingCount: number;
+  replacedCount: number;
+  donorTopics: TopicReplacementSource[];
 }
 
 export interface TopicGenerationPreviewRow {
@@ -35,9 +51,12 @@ export interface TopicGenerationPreviewRow {
   required: number;
   available: number;
   selected: number;
+  directSelected: number;
+  replacementCount: number;
   shortage: number;
-  status: "Complete" | "Insufficient";
+  status: "Complete" | "Replaced" | "Insufficient";
   matchedLibraryTopics: string[];
+  replacedFromTopics: TopicReplacementSource[];
 }
 
 export interface AutoPaperGenerationResult {
@@ -50,11 +69,13 @@ export interface AutoPaperGenerationResult {
   totalRequired: number;
   totalAvailableEligible: number;
   totalSelected: number;
+  totalReplaced: number;
   totalShortage: number;
   isComplete: boolean;
   excludedInvalidDifficultyCount: number;
   subjectLibraryTotalCount: number;
   topicRows: TopicGenerationPreviewRow[];
+  substitutions: TopicSubstitutionSummary[];
   shortageMessages: string[];
   selectedQuestions: StrictLibraryQuestion[];
   selectedQuestionIds: string[];
@@ -427,7 +448,9 @@ export function generateSubjectPaperSelection(params: {
   const topicRows: TopicGenerationPreviewRow[] = [];
   const shortageMessages: string[] = [];
   const selectedPool: StrictLibraryQuestion[] = [];
+  const substitutions: TopicSubstitutionSummary[] = [];
 
+  // Pass 1: Fulfill each topic from its own matched questions (across all 3 difficulties)
   for (const topicRule of allocatedTopics) {
     const rawPool = candidatesByTopic.get(topicRule.topic) ?? [];
     const availableForTopic = rawPool.filter((q) => !usedInSelection.has(q.id));
@@ -444,31 +467,127 @@ export function generateSubjectPaperSelection(params: {
 
     for (const q of picked) {
       usedInSelection.add(q.id);
-      selectedPool.push(q);
+      selectedPool.push({ ...q, replacementForTopic: undefined });
     }
 
     const availableCount = availableForTopic.length;
-    const selectedCount = picked.length;
-    const shortage = Math.max(0, topicRule.requiredCount - selectedCount);
-
-    if (shortage > 0) {
-      shortageMessages.push(
-        `Insufficient questions in ${topicRule.topic} across all difficulties. Required: ${topicRule.requiredCount}, Available: ${availableCount}.`
-      );
-    }
+    const directCount = picked.length;
+    const shortage = Math.max(0, topicRule.requiredCount - directCount);
 
     topicRows.push({
       topic: topicRule.topic,
       required: topicRule.requiredCount,
       available: availableCount,
-      selected: selectedCount,
+      selected: directCount,
+      directSelected: directCount,
+      replacementCount: 0,
       shortage,
       status: shortage === 0 ? "Complete" : "Insufficient",
       matchedLibraryTopics,
+      replacedFromTopics: [],
     });
   }
 
-  const randomizedSelected = fisherYatesShuffle(selectedPool);
+  // Pass 2: Cross-topic replacement fallback strictly within the SAME subject
+  for (const row of topicRows) {
+    if (row.shortage <= 0) continue;
+
+    const missingNeeded = row.shortage;
+    const remainingPool = eligibleQuestions.filter(
+      (q) => !usedInSelection.has(q.id)
+    );
+    if (remainingPool.length === 0) {
+      shortageMessages.push(
+        `Insufficient questions in ${row.topic} (${row.available} available) and no remaining unused ${activeSubject} questions in library.`
+      );
+      continue;
+    }
+
+    // Prefer donor topics that have more surplus unused questions
+    const donorCounts = new Map<string, number>();
+    for (const q of remainingPool) {
+      const donorKey = q.topic.trim() || "General";
+      donorCounts.set(donorKey, (donorCounts.get(donorKey) ?? 0) + 1);
+    }
+
+    const replacementPenaltyMap = new Map<string, number>();
+    for (const q of remainingPool) {
+      const donorKey = q.topic.trim() || "General";
+      const surplus = donorCounts.get(donorKey) ?? 0;
+      const surplusPenalty = Math.max(0, 6 - Math.min(6, surplus));
+      replacementPenaltyMap.set(
+        q.id,
+        (usagePenaltyMap.get(q.id) ?? 0) + surplusPenalty
+      );
+    }
+
+    const pickedReplacements = selectWithPreferredDifficultyMix({
+      availableForTopic: remainingPool,
+      requiredCount: missingNeeded,
+      priorityOrder,
+      usagePenaltyMap: replacementPenaltyMap,
+    });
+
+    const donorTally = new Map<string, number>();
+    for (const rep of pickedReplacements) {
+      usedInSelection.add(rep.id);
+      selectedPool.push({
+        ...rep,
+        replacementForTopic: row.topic,
+      });
+      const donorName = rep.topic.trim() || "Other Topic";
+      donorTally.set(donorName, (donorTally.get(donorName) ?? 0) + 1);
+    }
+
+    const donorTopics: TopicReplacementSource[] = Array.from(
+      donorTally.entries()
+    )
+      .map(([donorTopic, count]) => ({ donorTopic, count }))
+      .sort((a, b) => b.count - a.count);
+
+    row.replacementCount = pickedReplacements.length;
+    row.selected = row.directSelected + row.replacementCount;
+    row.shortage = Math.max(0, row.required - row.selected);
+    row.replacedFromTopics = donorTopics;
+    row.status =
+      row.shortage === 0
+        ? row.replacementCount > 0
+          ? "Replaced"
+          : "Complete"
+        : "Insufficient";
+
+    substitutions.push({
+      originalTopic: row.topic,
+      required: row.required,
+      originalAvailable: row.available,
+      missingCount: missingNeeded,
+      replacedCount: pickedReplacements.length,
+      donorTopics,
+    });
+
+    if (row.shortage > 0) {
+      shortageMessages.push(
+        `Insufficient questions in ${activeSubject}: ${row.topic} required ${row.required}, filled ${row.selected} (${row.replacementCount} via replacement), still short by ${row.shortage}.`
+      );
+    }
+  }
+
+  // Final validation: guarantee unique IDs, valid library membership, and same-subject isolation
+  const eligibleIdSet = new Set(eligibleQuestions.map((q) => q.id));
+  const validatedUnique: StrictLibraryQuestion[] = [];
+  const finalSeen = new Set<string>();
+  for (const q of selectedPool) {
+    if (
+      !finalSeen.has(q.id) &&
+      eligibleIdSet.has(q.id) &&
+      subjectMatchesRule(q.subject, rule, activeSubject)
+    ) {
+      finalSeen.add(q.id);
+      validatedUnique.push(q);
+    }
+  }
+
+  const randomizedSelected = fisherYatesShuffle(validatedUnique);
   const difficultyBreakdown: Record<TestDifficulty, number> = {
     Easy: 0,
     Moderate: 0,
@@ -485,6 +604,10 @@ export function generateSubjectPaperSelection(params: {
     0
   );
   const totalSelected = randomizedSelected.length;
+  const totalReplaced = substitutions.reduce(
+    (sum, s) => sum + s.replacedCount,
+    0
+  );
   const totalShortage = Math.max(0, totalRequired - totalSelected);
 
   return {
@@ -497,11 +620,13 @@ export function generateSubjectPaperSelection(params: {
     totalRequired,
     totalAvailableEligible: eligibleQuestions.length,
     totalSelected,
+    totalReplaced,
     totalShortage,
     isComplete: totalShortage === 0 && totalSelected === totalRequired,
     excludedInvalidDifficultyCount,
     subjectLibraryTotalCount: subjectQuestions.length,
     topicRows,
+    substitutions,
     shortageMessages,
     selectedQuestions: randomizedSelected,
     selectedQuestionIds: randomizedSelected.map((q) => q.id),
