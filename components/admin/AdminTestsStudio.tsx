@@ -18,6 +18,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Star,
   Trash2,
   Upload,
@@ -28,6 +29,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import MathText from "@/components/ui/MathText";
 import QuestionEditorCard from "@/components/admin/QuestionEditorCard";
 import CsvImportPanel from "@/components/admin/CsvImportPanel";
+import AutoTopUpJeeModal from "@/components/admin/AutoTopUpJeeModal";
 import { usePlatform } from "@/lib/context/PlatformContext";
 import type {
   TestPaper,
@@ -335,6 +337,7 @@ export default function AdminTestsStudio({
   );
   const [deletingPaper, setDeletingPaper] = useState<TestPaper | null>(null);
   const [isDeletingPaper, setIsDeletingPaper] = useState(false);
+  const [showJeeTopUpModal, setShowJeeTopUpModal] = useState(false);
   const [toast, setToast] = useState<{
     type: "success" | "error";
     message: string;
@@ -649,6 +652,17 @@ export default function AdminTestsStudio({
               />
               <span>{manualRefreshing ? "Refreshing..." : "Refresh"}</span>
             </button>
+            {activeTab === "papers" && (
+              <button
+                type="button"
+                onClick={() => setShowJeeTopUpModal(true)}
+                title="Dry-run preview & safe append top-up for Engineering / JEE Main papers to 25 Qs/Subject"
+                className="inline-flex items-center gap-1.5 bg-white hover:bg-[#EFF7FF] border border-slate-200 hover:border-[#0D5EF4]/45 text-[#0B1C39] hover:text-[#0D5EF4] text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl transition-colors"
+              >
+                <Sparkles className="w-4 h-4 text-[#0D5EF4]" />
+                <span>Auto Top-Up JEE Papers (25 Qs/Subject)</span>
+              </button>
+            )}
             <Link
               href="/admin/tests/new"
               className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-sm transition-colors"
@@ -1774,6 +1788,11 @@ export default function AdminTestsStudio({
           </form>
         </div>
       )}
+
+      <AutoTopUpJeeModal
+        open={showJeeTopUpModal}
+        onClose={() => setShowJeeTopUpModal(false)}
+      />
     </AdminShell>
   );
 }
