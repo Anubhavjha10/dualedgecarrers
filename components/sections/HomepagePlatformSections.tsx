@@ -1,16 +1,19 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   ArrowRight,
   Award,
   BookOpen,
   ClipboardCheck,
   FileQuestion,
+  Layers,
   LayoutDashboard,
   Megaphone,
   PlayCircle,
+  RefreshCw,
   ShoppingBag,
   Sparkles,
   UserPlus,
@@ -21,7 +24,27 @@ import {
   buildStudentPortalTestLoginUrl,
   buildStudentPortalUrl,
 } from "@/lib/config/portal-links";
+import {
+  getCoursePackagesApi,
+  getTestPapersApi,
+  getTestSeriesApi,
+  mapBackendCoursePackageToFrontend,
+  mapBackendTestPaperToFrontend,
+  mapBackendTestSeriesToFrontend,
+} from "@/lib/services/platform-api";
+import type {
+  CoursePackage,
+  TestPaper,
+  TestSeriesBundle,
+} from "@/lib/types/platform";
+import {
+  buildPublicTestPackages,
+  pickRecommendedPackageKey,
+  type PublicTestPackageItem,
+} from "@/lib/utils/public-packages";
 import TestPaperCard from "@/components/tests/TestPaperCard";
+import TestSeriesPackageCard from "@/components/tests/TestSeriesPackageCard";
+import PackageDetailsModal from "@/components/tests/PackageDetailsModal";
 import SectionHeading from "@/components/sections/SectionHeading";
 import EmptyState from "@/components/ui/EmptyState";
 import ScrollReveal from "@/components/motion/ScrollReveal";
@@ -81,14 +104,105 @@ const PLATFORM_STEPS = [
 ];
 
 export default function HomepagePlatformSections() {
-  const { testPapers, websiteContent, currentUser } = usePlatform();
+  const {
+    testPapers: contextPapers,
+    testSeries: contextSeries,
+    packages: contextPackages,
+    websiteContent,
+    currentUser,
+    isItemPurchased,
+  } = usePlatform();
 
-  const freeMockTests = testPapers
-    .filter((t) => t.isPublished && t.isFree)
+  const [livePapers, setLivePapers] = useState<TestPaper[] | null>(null);
+  const [liveSeries, setLiveSeries] = useState<TestSeriesBundle[] | null>(null);
+  const [livePackages, setLivePackages] = useState<CoursePackage[] | null>(
+    null
+  );
+  const [seriesLoading, setSeriesLoading] = useState(true);
+  const [seriesError, setSeriesError] = useState<string | null>(null);
+  const [selectedPackage, setSelectedPackage] =
+    useState<PublicTestPackageItem | null>(null);
+
+  const loadHomepageTests = useCallback(async () => {
+    setSeriesLoading(true);
+    setSeriesError(null);
+    const [seriesRes, pkgRes, papersRes] = await Promise.allSettled([
+      getTestSeriesApi(false),
+      getCoursePackagesApi(false),
+      getTestPapersApi(false),
+    ]);
+
+    const resolvedSeries =
+      seriesRes.status === "fulfilled"
+        ? seriesRes.value.map(mapBackendTestSeriesToFrontend)
+        : null;
+    const resolvedPackages =
+      pkgRes.status === "fulfilled"
+        ? pkgRes.value.map(mapBackendCoursePackageToFrontend)
+        : null;
+
+    if (resolvedSeries) setLiveSeries(resolvedSeries);
+    if (resolvedPackages) setLivePackages(resolvedPackages);
+
+    const hasAnyPublished =
+      (resolvedSeries?.some((s) => s.isPublished) ?? false) ||
+      (resolvedPackages?.some((p) => p.isPublished) ?? false);
+
+    if (!hasAnyPublished && (seriesRes.status === "rejected" || pkgRes.status === "rejected")) {
+      const reason =
+        seriesRes.status === "rejected"
+          ? seriesRes.reason
+          : pkgRes.status === "rejected"
+            ? pkgRes.reason
+            : null;
+      setSeriesError(
+        reason instanceof Error
+          ? reason.message
+          : "Unable to load test series packages right now."
+      );
+    }
+    if (papersRes.status === "fulfilled") {
+      setLivePapers(papersRes.value.map(mapBackendTestPaperToFrontend));
+    }
+    setSeriesLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void loadHomepageTests();
+  }, [loadHomepageTests]);
+
+  const effectivePapers = livePapers ?? contextPapers;
+  const effectiveSeries = liveSeries ?? contextSeries;
+  const effectivePackages = livePackages ?? contextPackages;
+
+  const publishedTests = useMemo(
+    () => effectivePapers.filter((t) => t.isPublished && !t.isArchived),
+    [effectivePapers]
+  );
+
+  const publishedPackages = useMemo(
+    () =>
+      buildPublicTestPackages({
+        testSeries: effectiveSeries,
+        coursePackages: effectivePackages,
+        publishedPapers: publishedTests,
+      }),
+    [effectiveSeries, effectivePackages, publishedTests]
+  );
+
+  const recommendedPackageKey = useMemo(
+    () => pickRecommendedPackageKey(publishedPackages),
+    [publishedPackages]
+  );
+
+  const displayedPackages = publishedPackages.slice(0, 3);
+
+  const freeMockTests = publishedTests
+    .filter((t) => t.isFree && Number(t.price ?? 0) === 0)
     .slice(0, 3);
 
-  const paidTestSample = testPapers
-    .filter((t) => t.isPublished && !t.isFree)
+  const paidTestSample = publishedTests
+    .filter((t) => !t.isFree || Number(t.price ?? 0) > 0)
     .slice(0, 3);
 
   return (
@@ -177,6 +291,106 @@ export default function HomepagePlatformSections() {
               </StaggerItem>
             ))}
           </StaggerContainer>
+
+          {/* Dedicated Test Series Packages Section (Shown First) */}
+          <div id="explore-test-series" className="space-y-6">
+            <ScrollReveal
+              variant="up"
+              className="flex flex-wrap items-end justify-between gap-3"
+            >
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D5EF4]">
+                  Test Series Packages
+                </p>
+                <h3 className="mt-1 text-xl sm:text-2xl font-extrabold text-[#0B1C39]">
+                  Explore Our Test Series
+                </h3>
+                <p className="mt-1 text-xs sm:text-sm text-[#5C6B7F]">
+                  Structured practice. Smarter preparation. Better results.
+                </p>
+              </div>
+              <Link
+                href="/test-papers#explore-test-series"
+                className="text-xs sm:text-sm font-bold text-[#0D5EF4] hover:underline"
+              >
+                View All Test Series →
+              </Link>
+            </ScrollReveal>
+
+            {seriesLoading && publishedPackages.length === 0 && !seriesError ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+              >
+                {[0, 1, 2].map((idx) => (
+                  <div
+                    key={idx}
+                    className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 animate-pulse"
+                  >
+                    <div className="h-3 w-24 bg-slate-200 rounded" />
+                    <div className="h-5 w-3/4 bg-slate-200 rounded" />
+                    <div className="h-12 w-full bg-slate-100 rounded-lg" />
+                    <div className="h-10 w-full bg-slate-200 rounded-xl" />
+                  </div>
+                ))}
+              </div>
+            ) : seriesError && publishedPackages.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-rose-200 p-6 text-center space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+                  <AlertCircle className="w-5 h-5" />
+                </div>
+                <p className="text-sm font-bold text-[#0B1C39]">
+                  Unable to load Test Series Packages
+                </p>
+                <p className="text-xs text-[#5C6B7F]">{seriesError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadHomepageTests()}
+                  className="inline-flex items-center gap-1.5 bg-[#0D5EF4] hover:bg-[#0A4BD0] text-white text-xs font-bold px-4 py-2 rounded-lg"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              </div>
+            ) : displayedPackages.length === 0 ? (
+              <EmptyState
+                compact
+                icon={Layers}
+                title="No test series packages published yet"
+                description="Published multi-test bundles from Admin Test & Series Studio will appear here automatically."
+              />
+            ) : (
+              <StaggerContainer
+                key={`home-pkg-${displayedPackages.length}`}
+                immediate
+                className={`grid grid-cols-1 md:grid-cols-2 ${
+                  displayedPackages.length >= 3
+                    ? "lg:grid-cols-3"
+                    : "lg:grid-cols-2"
+                } gap-6`}
+              >
+                {displayedPackages.map((pkg) => (
+                  <StaggerItem key={pkg.key}>
+                    <TestSeriesPackageCard
+                      pkg={pkg}
+                      badgeLabel={
+                        pkg.key === recommendedPackageKey
+                          ? "Recommended"
+                          : undefined
+                      }
+                      purchased={isItemPurchased(
+                        pkg.source,
+                        pkg.id,
+                        pkg.title
+                      )}
+                      onExplore={setSelectedPackage}
+                    />
+                  </StaggerItem>
+                ))}
+              </StaggerContainer>
+            )}
+          </div>
 
           {/* Featured Free Mock Tests */}
           <div>
@@ -338,6 +552,19 @@ export default function HomepagePlatformSections() {
           </ScrollReveal>
         </div>
       </section>
+      <PackageDetailsModal
+        pkg={selectedPackage}
+        purchased={Boolean(
+          selectedPackage &&
+            isItemPurchased(
+              selectedPackage.source,
+              selectedPackage.id,
+              selectedPackage.title
+            )
+        )}
+        isAdminSession={currentUser?.role === "admin"}
+        onClose={() => setSelectedPackage(null)}
+      />
     </>
   );
 }

@@ -1,9 +1,13 @@
 import {
+  ApiClientError,
   apiRequest,
   apiV1Request,
   type ApiResponse,
 } from "@/lib/services/api-client";
-import { updateStoredTokens } from "@/lib/services/auth-storage";
+import {
+  getAccessToken,
+  updateStoredTokens,
+} from "@/lib/services/auth-storage";
 import type { ApplicationStatus, Inquiry, StreamType, User } from "@/lib/types/platform";
 
 export type BackendEnquiryType =
@@ -1268,30 +1272,154 @@ export function mapBackendPublicQuestionToFrontend(
   };
 }
 
+function resolveBooleanField(
+  obj: Record<string, unknown>,
+  keys: string[]
+): boolean | undefined {
+  for (const key of keys) {
+    if (!(key in obj)) continue;
+    const val = obj[key];
+    if (typeof val === "boolean") return val;
+    if (typeof val === "number") return val !== 0;
+    if (typeof val === "string") {
+      const normalized = val.trim().toLowerCase();
+      if (normalized === "true" || normalized === "1") return true;
+      if (normalized === "false" || normalized === "0") return false;
+    }
+  }
+  return undefined;
+}
+
+function normalizeIdArray(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  const ids: string[] = [];
+  for (const entry of val) {
+    if (typeof entry === "string" && entry.trim()) {
+      ids.push(entry.trim());
+    } else if (
+      entry &&
+      typeof entry === "object" &&
+      "id" in entry &&
+      typeof (entry as { id?: unknown }).id === "string"
+    ) {
+      const id = (entry as { id: string }).id.trim();
+      if (id) ids.push(id);
+    }
+  }
+  return Array.from(new Set(ids));
+}
+
+function unwrapArrayPayload<T>(payload: unknown): T[] {
+  if (Array.isArray(payload)) return payload as T[];
+  if (!payload || typeof payload !== "object") return [];
+  const obj = payload as Record<string, unknown>;
+  if ("data" in obj && obj.data !== undefined && obj.data !== payload) {
+    return unwrapArrayPayload<T>(obj.data);
+  }
+  for (const key of [
+    "content",
+    "items",
+    "results",
+    "records",
+    "testSeries",
+    "packages",
+    "tests",
+  ]) {
+    if (Array.isArray(obj[key])) {
+      return obj[key] as T[];
+    }
+  }
+  return [];
+}
+
+async function fetchPublicOrAdminList<T extends object>(
+  path: string,
+  includeAll: boolean
+): Promise<T[]> {
+  let raw: unknown;
+  try {
+    raw = await apiRequest<unknown>(path, {
+      method: "GET",
+      skipAuth: !includeAll,
+      cache: "no-store",
+    });
+  } catch (err) {
+    if (
+      !includeAll &&
+      err instanceof ApiClientError &&
+      (err.status === 401 || err.status === 403) &&
+      getAccessToken()
+    ) {
+      raw = await apiRequest<unknown>(path, {
+        method: "GET",
+        skipAuth: false,
+        cache: "no-store",
+      });
+    } else {
+      throw err;
+    }
+  }
+
+  const list = unwrapArrayPayload<T>(raw);
+  if (includeAll) return list;
+
+  return list.map((item) => {
+    const rec = item as Record<string, unknown>;
+    const explicitPublished = resolveBooleanField(rec, [
+      "isPublished",
+      "published",
+      "isActive",
+      "active",
+    ]);
+    const explicitArchived =
+      resolveBooleanField(rec, ["isArchived", "archived"]) ?? false;
+    if (explicitPublished === undefined && !explicitArchived) {
+      return { ...item, isPublished: true };
+    }
+    return item;
+  });
+}
+
 export function mapBackendTestPaperToFrontend(
   p: BackendTestPaperResponse
 ): TestPaper {
-  const numericPrice = Math.max(0, Number(p.price ?? 0));
-  const resolvedIsFree = numericPrice > 0 ? false : Boolean(p.isFree);
+  const raw = p as unknown as Record<string, unknown>;
+  const numericPrice = Math.max(0, Number(p.price ?? raw.price ?? 0));
+  const explicitFree = resolveBooleanField(raw, ["isFree", "free"]);
+  const resolvedIsFree =
+    numericPrice > 0 ? false : Boolean(explicitFree ?? p.isFree);
+  const resolvedPublished =
+    resolveBooleanField(raw, [
+      "isPublished",
+      "published",
+      "isActive",
+      "active",
+    ]) ?? false;
+  const resolvedFeatured =
+    resolveBooleanField(raw, ["isFeatured", "featured"]) ?? false;
+  const resolvedArchived =
+    resolveBooleanField(raw, ["isArchived", "archived"]) ?? false;
+  const rawQIds =
+    raw.questionIds ?? raw.questions ?? p.questionIds ?? [];
   return {
-    id: p.id,
-    slug: p.slug,
-    title: p.title,
+    id: String(p.id ?? raw.id ?? ""),
+    slug: String(p.slug ?? raw.slug ?? p.id ?? ""),
+    title: String(p.title ?? raw.name ?? ""),
     mainCategory: mapMainCatFromBackend(p.mainCategory),
-    examCategory: p.examCategory,
-    examYear: p.examYear,
-    subject: p.subject,
-    totalQuestions: p.totalQuestions,
-    maxMarks: p.maxMarks,
-    durationMinutes: p.durationMinutes,
+    examCategory: p.examCategory ?? "",
+    examYear: p.examYear ?? "",
+    subject: p.subject ?? "",
+    totalQuestions: Number(p.totalQuestions ?? 0) || 0,
+    maxMarks: Number(p.maxMarks ?? 0) || 0,
+    durationMinutes: Number(p.durationMinutes ?? 0) || 0,
     difficulty: mapDifficultyFromBackend(p.difficulty),
     price: resolvedIsFree ? 0 : numericPrice,
     isFree: resolvedIsFree,
-    isPublished: p.isPublished,
-    isFeatured: p.isFeatured,
-    isArchived: p.isArchived,
-    instructions: p.instructions ?? [],
-    questionIds: p.questionIds ?? [],
+    isPublished: resolvedPublished,
+    isFeatured: resolvedFeatured,
+    isArchived: resolvedArchived,
+    instructions: Array.isArray(p.instructions) ? p.instructions : [],
+    questionIds: normalizeIdArray(rawQIds),
   };
 }
 
@@ -1343,15 +1471,43 @@ export function mapBackendTestResultToFrontend(
 export function mapBackendTestSeriesToFrontend(
   b: BackendTestSeriesResponse
 ): TestSeriesBundle {
+  const raw = b as unknown as Record<string, unknown>;
+  const rawCat = String(raw.category ?? b.category ?? "ENGINEERING")
+    .trim()
+    .toUpperCase();
+  const resolvedPublished =
+    resolveBooleanField(raw, [
+      "isPublished",
+      "published",
+      "isActive",
+      "active",
+    ]) ?? false;
+  const resolvedArchived =
+    resolveBooleanField(raw, ["isArchived", "archived"]) ?? false;
+  const rawPaperIds =
+    raw.testPaperIds ??
+    raw.paperIds ??
+    raw.includedTestIds ??
+    raw.testIds ??
+    raw.testPapers ??
+    b.testPaperIds;
+  const rawOriginal = Number(
+    raw.originalPrice ?? raw.mrp ?? raw.actualPrice ?? raw.price ?? 0
+  );
+  const rawDiscounted = Number(
+    raw.discountedPrice ?? raw.price ?? raw.salePrice ?? rawOriginal
+  );
   return {
-    id: b.id,
-    title: b.title,
-    category: b.category === "MEDICAL" ? "Medical" : "Engineering",
-    description: b.description ?? "",
-    testPaperIds: b.testPaperIds ?? [],
-    originalPrice: b.originalPrice,
-    discountedPrice: b.discountedPrice,
-    isPublished: b.isPublished,
+    id: String(raw.id ?? raw.seriesId ?? b.id ?? ""),
+    title: String(raw.title ?? raw.name ?? b.title ?? ""),
+    category: rawCat === "MEDICAL" ? "Medical" : "Engineering",
+    description: String(raw.description ?? b.description ?? ""),
+    testPaperIds: normalizeIdArray(rawPaperIds),
+    originalPrice: Number.isFinite(rawOriginal) ? Math.max(0, rawOriginal) : 0,
+    discountedPrice: Number.isFinite(rawDiscounted)
+      ? Math.max(0, rawDiscounted)
+      : 0,
+    isPublished: resolvedArchived ? false : resolvedPublished,
   };
 }
 
@@ -1478,9 +1634,9 @@ export async function deleteQuestionApi(id: string): Promise<void> {
 export async function getTestPapersApi(
   includeAll = false
 ): Promise<BackendTestPaperResponse[]> {
-  return apiV1Request<BackendTestPaperResponse[]>(
+  return fetchPublicOrAdminList<BackendTestPaperResponse>(
     `/api/v1/tests${includeAll ? "?includeAll=true" : ""}`,
-    { method: "GET", skipAuth: !includeAll }
+    includeAll
   );
 }
 
@@ -1565,9 +1721,9 @@ export async function getMyTestResultsApi(): Promise<
 export async function getTestSeriesApi(
   includeAll = false
 ): Promise<BackendTestSeriesResponse[]> {
-  return apiV1Request<BackendTestSeriesResponse[]>(
+  return fetchPublicOrAdminList<BackendTestSeriesResponse>(
     `/api/v1/test-series${includeAll ? "?includeAll=true" : ""}`,
-    { method: "GET", skipAuth: !includeAll }
+    includeAll
   );
 }
 
@@ -1685,30 +1841,49 @@ export function mapBackendExamCategoriesToRecord(
 export function mapBackendCoursePackageToFrontend(
   p: BackendCoursePackageResponse
 ): CoursePackage {
+  const raw = p as unknown as Record<string, unknown>;
+  const rawCat = String(raw.category ?? p.category ?? "ENGINEERING")
+    .trim()
+    .toUpperCase();
   const cat: CoursePackage["category"] =
-    p.category === "ALL"
+    rawCat === "ALL"
       ? "All"
-      : p.category === "MEDICAL"
+      : rawCat === "MEDICAL"
         ? "Medical"
-        : p.category === "OTHER"
+        : rawCat === "OTHER"
           ? "Other"
           : "Engineering";
+  const resolvedPublished =
+    resolveBooleanField(raw, [
+      "isPublished",
+      "published",
+      "isActive",
+      "active",
+    ]) ?? false;
+  const resolvedFeatured =
+    resolveBooleanField(raw, ["isFeatured", "featured"]) ?? false;
+  const resolvedArchived =
+    resolveBooleanField(raw, ["isArchived", "archived"]) ?? false;
   return {
-    id: p.id,
-    title: p.title,
+    id: String(raw.id ?? p.id ?? ""),
+    title: String(raw.title ?? raw.name ?? p.title ?? ""),
     category: cat,
-    examCategory: p.examCategory ?? "",
-    description: p.description ?? "",
-    includedTestIds: p.includedTestIds ?? [],
-    includedTestSeriesIds: p.includedTestSeriesIds ?? [],
-    features: p.features ?? [],
-    duration: p.duration ?? "",
-    expiryDate: p.expiryDate ?? "",
-    thumbnailUrl: p.thumbnailUrl ?? "",
-    originalPrice: p.originalPrice,
-    discountedPrice: p.discountedPrice,
-    isFeatured: p.isFeatured,
-    isPublished: p.isPublished,
+    examCategory: String(raw.examCategory ?? p.examCategory ?? ""),
+    description: String(raw.description ?? p.description ?? ""),
+    includedTestIds: normalizeIdArray(
+      raw.includedTestIds ?? raw.testPaperIds ?? p.includedTestIds
+    ),
+    includedTestSeriesIds: normalizeIdArray(
+      raw.includedTestSeriesIds ?? p.includedTestSeriesIds
+    ),
+    features: Array.isArray(p.features) ? p.features : [],
+    duration: String(raw.duration ?? p.duration ?? ""),
+    expiryDate: String(raw.expiryDate ?? p.expiryDate ?? ""),
+    thumbnailUrl: String(raw.thumbnailUrl ?? p.thumbnailUrl ?? ""),
+    originalPrice: Number(p.originalPrice ?? 0) || 0,
+    discountedPrice: Number(p.discountedPrice ?? p.originalPrice ?? 0) || 0,
+    isFeatured: resolvedFeatured,
+    isPublished: resolvedArchived ? false : resolvedPublished,
   };
 }
 
@@ -1769,9 +1944,9 @@ export async function deleteExamCategoryApi(id: string): Promise<void> {
 export async function getCoursePackagesApi(
   includeAll = false
 ): Promise<BackendCoursePackageResponse[]> {
-  return apiV1Request<BackendCoursePackageResponse[]>(
+  return fetchPublicOrAdminList<BackendCoursePackageResponse>(
     `/api/v1/course-packages${includeAll ? "?includeAll=true" : ""}`,
-    { method: "GET", skipAuth: !includeAll }
+    includeAll
   );
 }
 
