@@ -9,9 +9,11 @@ import {
   Play,
   RefreshCw,
   Sparkles,
+  Split,
   X,
 } from "lucide-react";
 import {
+  createTestPaperApi,
   getQuestionsApi,
   getTestPapersApi,
   mapBackendQuestionToFrontend,
@@ -32,7 +34,10 @@ interface FailedPaperRecord {
 }
 
 interface TopUpExecutionReport {
-  papersUpdated: number;
+  papersToppedUp: number;
+  papersSplit: number;
+  newPapersCreated: number;
+  ignoredZeroSubjectsCount: number;
   papersAlreadyComplete: number;
   totalQuestionsAdded: number;
   addedBySubject: {
@@ -40,6 +45,7 @@ interface TopUpExecutionReport {
     Chemistry: number;
     Mathematics: number;
   };
+  createdPaperTitles: string[];
   failedPapers: FailedPaperRecord[];
 }
 
@@ -115,13 +121,16 @@ export default function AutoTopUpJeeModal({
     setApplying(true);
     setReport(null);
 
-    let papersUpdated = 0;
+    let papersToppedUp = 0;
+    let papersSplit = 0;
+    let newPapersCreated = 0;
     let totalQuestionsAdded = 0;
     const addedBySubject = {
       Physics: 0,
       Chemistry: 0,
       Mathematics: 0,
     };
+    const createdPaperTitles: string[] = [];
     const failedPapers: FailedPaperRecord[] = [];
 
     for (let i = 0; i < rowsToUpdate.length; i++) {
@@ -132,6 +141,74 @@ export default function AutoTopUpJeeModal({
         currentTitle: row.paper.title,
       });
 
+      if (row.action === "SPLIT") {
+        try {
+          // 1. Update original paper to keep its first 25 questions
+          await updateTestPaperApi(row.paper.id, {
+            ...row.paper,
+            subject: row.nextSubjectString,
+            questionIds: row.nextQuestionIds,
+            totalQuestions: row.nextTotalQuestions,
+            maxMarks: row.nextMaxMarks,
+          });
+        } catch (err) {
+          // Original paper could not be modified (e.g. FK constraint from existing student attempts).
+          // Do not create split duplicates; log cleanly and continue batch.
+          failedPapers.push({
+            paperId: row.paper.id,
+            paperTitle: row.paper.title,
+            error:
+              err instanceof Error
+                ? err.message
+                : "Failed to update original paper during split.",
+          });
+          continue;
+        }
+
+        papersSplit += 1;
+
+        // 2. Create each split paper copying category, exam/series, subject, difficulty, marks, and pricing metadata
+        for (const splitSpec of row.splitPapers) {
+          try {
+            await createTestPaperApi({
+              id: `split-${Date.now()}-${splitSpec.partNumber}`,
+              slug: splitSpec.slug,
+              title: splitSpec.title,
+              mainCategory: row.paper.mainCategory,
+              examCategory: row.paper.examCategory,
+              examYear: row.paper.examYear,
+              subject: splitSpec.subject,
+              totalQuestions: splitSpec.totalQuestions,
+              maxMarks: splitSpec.maxMarks,
+              durationMinutes: row.paper.durationMinutes,
+              difficulty: row.paper.difficulty,
+              price: row.paper.price,
+              isFree: row.paper.isFree,
+              isPublished: row.paper.isPublished,
+              isFeatured: false,
+              isArchived: false,
+              instructions: [...(row.paper.instructions ?? [])],
+              questionIds: splitSpec.questionIds,
+            });
+            newPapersCreated += 1;
+            createdPaperTitles.push(
+              `${splitSpec.title} (${splitSpec.totalQuestions} Qs)`
+            );
+          } catch (err) {
+            failedPapers.push({
+              paperId: `${row.paper.id}-part-${splitSpec.partNumber}`,
+              paperTitle: splitSpec.title,
+              error:
+                err instanceof Error
+                  ? err.message
+                  : "Failed to create split paper.",
+            });
+          }
+        }
+        continue;
+      }
+
+      // Case A / B (<25): Top-Up active (>0) subjects safely
       try {
         await updateTestPaperApi(row.paper.id, {
           ...row.paper,
@@ -140,7 +217,7 @@ export default function AutoTopUpJeeModal({
           totalQuestions: row.nextTotalQuestions,
           maxMarks: row.nextMaxMarks,
         });
-        papersUpdated += 1;
+        papersToppedUp += 1;
         totalQuestionsAdded += row.totalAdded;
         addedBySubject.Physics += row.plannedAddCounts.Physics;
         addedBySubject.Chemistry += row.plannedAddCounts.Chemistry;
@@ -159,10 +236,14 @@ export default function AutoTopUpJeeModal({
 
     setProgress(null);
     setReport({
-      papersUpdated,
+      papersToppedUp,
+      papersSplit,
+      newPapersCreated,
+      ignoredZeroSubjectsCount: plan.ignoredZeroSubjectsCount,
       papersAlreadyComplete: plan.papersAlreadyComplete,
       totalQuestionsAdded,
       addedBySubject,
+      createdPaperTitles,
       failedPapers,
     });
 
@@ -194,25 +275,26 @@ export default function AutoTopUpJeeModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-3xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
+        className="bg-white rounded-3xl max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
       >
         {/* Modal Header */}
         <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-4 bg-[#F9FBFF]">
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0D5EF4]">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Non-Destructive Bulk Upgrade</span>
+              <span>Non-Destructive Bulk Rebalance &amp; Top-Up</span>
             </div>
             <h3
               id="auto-top-up-jee-title"
               className="mt-1 text-lg sm:text-xl font-bold text-[#0B1C39]"
             >
-              Auto Top-Up JEE Papers (25 Qs/Subject)
+              Auto Top-Up / Rebalance JEE Papers (25 Qs/Subject)
             </h3>
             <p className="mt-0.5 text-xs text-[#5C6B7F]">
-              Targets Engineering / JEE Main papers and appends unique Physics,
-              Chemistry, and Mathematics questions up to 25 per subject (75
-              total) without deleting or altering existing questions.
+              Engineering / JEE Main only: Subjects with 0 questions are ignored.
+              Active multi-subject papers top up to 25 Qs per active subject;
+              single-subject papers &gt; 25 Qs keep the first 25 and split
+              excess into new 25-Q papers.
             </p>
           </div>
           <button
@@ -228,16 +310,16 @@ export default function AutoTopUpJeeModal({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain clean-scrollbar p-6 space-y-5">
-          {/* Action Strip with Dry-Run Preview Button */}
+          {/* Action Strip */}
           <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F4F7FB] rounded-2xl border border-slate-200/80 px-4 py-3">
             <div className="text-xs text-[#5C6B7F] space-y-0.5">
               <p className="font-bold text-[#0B1C39]">
-                Safe Append-Only Strategy
+                Strict Rules: Ignore 0-Q Subjects · Case A Multi-Subject Top-Up ·
+                Case B Single-Subject Split
               </p>
               <p>
-                Existing question IDs &amp; student attempts remain untouched.
-                Run Dry-Run Preview first to inspect exact additions before
-                saving.
+                Run Dry-Run Preview first to review exact Top-Ups, Splits, and
+                Ignored subjects before saving anything.
               </p>
             </div>
             <button
@@ -278,7 +360,7 @@ export default function AutoTopUpJeeModal({
                 />
               </div>
               <p className="text-[11px] text-[#5C6B7F] truncate">
-                Currently updating: <strong>{progress.currentTitle}</strong>
+                Currently processing: <strong>{progress.currentTitle}</strong>
               </p>
             </div>
           )}
@@ -301,40 +383,48 @@ export default function AutoTopUpJeeModal({
                   )}
                   <div>
                     <h4 className="text-sm font-bold text-[#0B1C39]">
-                      Top-Up Summary Report
+                      Top-Up &amp; Rebalance Summary Report
                     </h4>
                     <p className="text-xs text-[#5C6B7F]">
-                      Physics +{report.addedBySubject.Physics}, Chemistry +
-                      {report.addedBySubject.Chemistry}, Mathematics +
+                      Added questions: Physics +{report.addedBySubject.Physics},
+                      Chemistry +{report.addedBySubject.Chemistry}, Mathematics +
                       {report.addedBySubject.Mathematics}
                     </p>
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
                 <div className="bg-white rounded-xl border border-slate-200/80 p-3">
-                  <span className="block text-lg font-extrabold text-emerald-700">
-                    {report.papersUpdated}
+                  <span className="block text-lg font-extrabold text-[#0D5EF4]">
+                    {report.papersToppedUp}
                   </span>
                   <span className="text-[11px] font-semibold text-[#5C6B7F]">
-                    Papers Updated
+                    Papers Topped Up
+                  </span>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200/80 p-3">
+                  <span className="block text-lg font-extrabold text-indigo-600">
+                    {report.papersSplit}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#5C6B7F]">
+                    Papers Split
+                  </span>
+                </div>
+                <div className="bg-white rounded-xl border border-slate-200/80 p-3">
+                  <span className="block text-lg font-extrabold text-emerald-700">
+                    {report.newPapersCreated}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#5C6B7F]">
+                    New Papers Created
                   </span>
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200/80 p-3">
                   <span className="block text-lg font-extrabold text-[#0B1C39]">
-                    {report.papersAlreadyComplete}
+                    {report.ignoredZeroSubjectsCount}
                   </span>
                   <span className="text-[11px] font-semibold text-[#5C6B7F]">
-                    Already at 25+
-                  </span>
-                </div>
-                <div className="bg-white rounded-xl border border-slate-200/80 p-3">
-                  <span className="block text-lg font-extrabold text-[#0D5EF4]">
-                    {report.totalQuestionsAdded}
-                  </span>
-                  <span className="text-[11px] font-semibold text-[#5C6B7F]">
-                    Questions Added
+                    Ignored 0-Q Subjects
                   </span>
                 </div>
                 <div className="bg-white rounded-xl border border-slate-200/80 p-3">
@@ -353,10 +443,23 @@ export default function AutoTopUpJeeModal({
                 </div>
               </div>
 
+              {report.createdPaperTitles.length > 0 && (
+                <div className="bg-white rounded-xl border border-emerald-200 p-4 space-y-1.5">
+                  <p className="text-xs font-bold text-emerald-800">
+                    Newly Created Split Papers
+                  </p>
+                  <ul className="text-xs text-[#0B1C39] space-y-1 list-disc list-inside">
+                    {report.createdPaperTitles.map((title) => (
+                      <li key={title}>{title}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {report.failedPapers.length > 0 && (
                 <div className="bg-white rounded-xl border border-rose-200 p-4 space-y-2">
                   <p className="text-xs font-bold text-rose-700">
-                    Failed Paper Updates
+                    Failed Papers (Other papers continued safely)
                   </p>
                   <ul className="divide-y divide-rose-100 text-xs">
                     {report.failedPapers.map((fp) => (
@@ -404,21 +507,29 @@ export default function AutoTopUpJeeModal({
             plan &&
             !previewError && (
               <>
-                {/* Summary Banner */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs sm:text-sm font-bold text-[#0B1C39]">
-                      {plan.papersFound} papers found,{" "}
+                      {plan.papersFound} papers found ·{" "}
                       <span className="text-[#0D5EF4]">
-                        {plan.totalQuestionsToAttach} total questions to attach
+                        {plan.papersToTopUp} Top-Up
+                      </span>{" "}
+                      ({plan.totalQuestionsToAttach} Qs: Phy{" "}
+                      {plan.totalAttachBySubject.Physics}, Chem{" "}
+                      {plan.totalAttachBySubject.Chemistry}, Math{" "}
+                      {plan.totalAttachBySubject.Mathematics}) ·{" "}
+                      <span className="text-indigo-600">
+                        {plan.papersToSplit} Split
+                      </span>{" "}
+                      ({plan.newSplitPapersCount} new papers) ·{" "}
+                      <span className="text-[#5C6B7F]">
+                        {plan.ignoredZeroSubjectsCount} Ignored (0-Q) subject
+                        slot(s)
                       </span>
-                      : {plan.totalAttachBySubject.Physics} Physics,{" "}
-                      {plan.totalAttachBySubject.Chemistry} Chemistry,{" "}
-                      {plan.totalAttachBySubject.Mathematics} Mathematics
                     </p>
                     <span className="text-[11px] font-semibold text-[#5C6B7F]">
-                      Library Pool: Phy {plan.libraryAvailableBySubject.Physics}{" "}
-                      · Chem {plan.libraryAvailableBySubject.Chemistry} · Math{" "}
+                      Library: Phy {plan.libraryAvailableBySubject.Physics} ·
+                      Chem {plan.libraryAvailableBySubject.Chemistry} · Math{" "}
                       {plan.libraryAvailableBySubject.Mathematics}
                     </span>
                   </div>
@@ -427,11 +538,11 @@ export default function AutoTopUpJeeModal({
                     <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800 flex items-start gap-2">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
-                        Question Library shortage for some papers: Physics{" "}
-                        {plan.totalShortageBySubject.Physics} short, Chemistry{" "}
-                        {plan.totalShortageBySubject.Chemistry} short,
+                        Question Library shortage for some active subjects:
+                        Physics {plan.totalShortageBySubject.Physics} short,
+                        Chemistry {plan.totalShortageBySubject.Chemistry} short,
                         Mathematics {plan.totalShortageBySubject.Mathematics}{" "}
-                        short. Available unique questions will still be attached.
+                        short.
                       </span>
                     </div>
                   )}
@@ -454,15 +565,14 @@ export default function AutoTopUpJeeModal({
                             <th className="py-3 px-3 text-center">
                               Mathematics
                             </th>
-                            <th className="py-3 px-3 text-center">Total</th>
-                            <th className="py-3 px-4 text-right">Status</th>
+                            <th className="py-3 px-4">Planned Action &amp; Details</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {plan.targetPapers.map((row) => (
                             <tr
                               key={row.paper.id}
-                              className="hover:bg-[#F8FBFF]"
+                              className="hover:bg-[#F8FBFF] align-top"
                             >
                               <td className="py-3 px-4">
                                 <p className="font-bold text-[#0B1C39]">
@@ -470,9 +580,11 @@ export default function AutoTopUpJeeModal({
                                 </p>
                                 <p className="text-[11px] text-[#5C6B7F]">
                                   {row.paper.difficulty} ·{" "}
-                                  {row.paper.isPublished ? "Published" : "Draft"}
+                                  {row.paper.isPublished ? "Published" : "Draft"}{" "}
+                                  · Currently {row.paper.questionIds.length} Qs
                                 </p>
                               </td>
+
                               {(
                                 ["Physics", "Chemistry", "Mathematics"] as const
                               ).map((sub) => {
@@ -480,45 +592,89 @@ export default function AutoTopUpJeeModal({
                                 const need = row.neededCounts[sub];
                                 const add = row.plannedAddCounts[sub];
                                 const short = row.shortageCounts[sub];
+                                const isIgnored = curr === 0;
                                 return (
                                   <td
                                     key={sub}
                                     className="py-3 px-3 text-center whitespace-nowrap"
                                   >
-                                    <span className="font-bold text-[#0B1C39]">
-                                      {curr}
-                                    </span>
-                                    {need > 0 && (
-                                      <span
-                                        className={`ml-1.5 inline-block px-1.5 py-0.5 rounded font-bold text-[10px] ${
-                                          short > 0
-                                            ? "bg-amber-50 text-amber-800 border border-amber-200"
-                                            : "bg-[#EFF7FF] text-[#0D5EF4]"
-                                        }`}
-                                      >
-                                        +{add}
-                                        {short > 0 ? ` (${short} short)` : ""}
+                                    {isIgnored ? (
+                                      <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold">
+                                        Ignored (0)
                                       </span>
+                                    ) : row.action === "SPLIT" ? (
+                                      <span className="inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold text-[11px]">
+                                        {curr} → 25 Qs
+                                      </span>
+                                    ) : (
+                                      <div>
+                                        <span className="font-bold text-[#0B1C39]">
+                                          {curr}
+                                        </span>
+                                        {need > 0 && (
+                                          <span
+                                            className={`ml-1.5 inline-block px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                                              short > 0
+                                                ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                                : "bg-[#EFF7FF] text-[#0D5EF4]"
+                                            }`}
+                                          >
+                                            +{add}
+                                            {short > 0
+                                              ? ` (${short} short)`
+                                              : ""}
+                                          </span>
+                                        )}
+                                      </div>
                                     )}
                                   </td>
                                 );
                               })}
-                              <td className="py-3 px-3 text-center font-bold text-[#0B1C39] whitespace-nowrap">
-                                {row.paper.questionIds.length} →{" "}
-                                {row.nextTotalQuestions}
-                              </td>
-                              <td className="py-3 px-4 text-right whitespace-nowrap">
-                                {row.totalNeeded === 0 ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">
-                                    At 25+
-                                  </span>
-                                ) : row.totalShortage > 0 ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-bold text-[11px]">
-                                    +{row.totalAdded} / {row.totalNeeded}
-                                  </span>
+
+                              <td className="py-3 px-4 space-y-1.5">
+                                {row.action === "SPLIT" ? (
+                                  <>
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px]">
+                                      <Split className="w-3 h-3" />
+                                      <span>Split into New Paper(s)</span>
+                                    </span>
+                                    <div className="text-[11px] text-[#5C6B7F] space-y-0.5">
+                                      <p>
+                                        <strong className="text-[#0B1C39]">
+                                          Original:
+                                        </strong>{" "}
+                                        25 Qs kept
+                                      </p>
+                                      {row.splitPapers.map((sp) => (
+                                        <p key={sp.slug}>
+                                          <strong className="text-indigo-700">
+                                            New:
+                                          </strong>{" "}
+                                          {sp.title} ({sp.totalQuestions} Qs)
+                                        </p>
+                                      ))}
+                                    </div>
+                                  </>
+                                ) : row.action === "TOP_UP" ? (
+                                  <>
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4] font-bold text-[11px]">
+                                      Top-Up (+{row.totalAdded} Qs →{" "}
+                                      {row.nextTotalQuestions})
+                                    </span>
+                                    <p className="text-[11px] text-[#5C6B7F]">
+                                      Active:{" "}
+                                      {row.activeSubjects
+                                        .map((s) =>
+                                          row.plannedAddCounts[s] > 0
+                                            ? `${s} +${row.plannedAddCounts[s]}`
+                                            : `${s} (25+)`
+                                        )
+                                        .join(", ")}
+                                    </p>
+                                  </>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4] font-bold text-[11px]">
-                                    +{row.totalAdded} Qs
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">
+                                    No Change
                                   </span>
                                 )}
                               </td>
@@ -538,7 +694,7 @@ export default function AutoTopUpJeeModal({
         <div className="shrink-0 px-6 py-4 border-t border-slate-100 bg-[#FAFCFF] flex flex-wrap items-center justify-between gap-3">
           <p className="text-[11px] text-[#5C6B7F]">
             {plan
-              ? `${plan.papersNeedingUpdate} paper(s) will be updated · ${plan.papersAlreadyComplete} paper(s) already at 25+`
+              ? `${plan.papersToTopUp} to top-up · ${plan.papersToSplit} to split (${plan.newSplitPapersCount} new) · ${plan.papersAlreadyComplete} no change`
               : "Run Dry-Run Preview to inspect planned updates."}
           </p>
 
@@ -568,7 +724,9 @@ export default function AutoTopUpJeeModal({
                 <Play className="w-4 h-4" />
               )}
               <span>
-                {applying ? "Applying Top-Up..." : "Confirm & Apply Top-Up"}
+                {applying
+                  ? "Applying Rebalance..."
+                  : "Confirm & Apply"}
               </span>
             </button>
           </div>

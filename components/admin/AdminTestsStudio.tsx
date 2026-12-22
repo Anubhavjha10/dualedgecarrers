@@ -656,11 +656,11 @@ export default function AdminTestsStudio({
               <button
                 type="button"
                 onClick={() => setShowJeeTopUpModal(true)}
-                title="Dry-run preview & safe append top-up for Engineering / JEE Main papers to 25 Qs/Subject"
+                title="Dry-run preview & safe rebalance/top-up for Engineering / JEE Main papers to 25 Qs/Subject"
                 className="inline-flex items-center gap-1.5 bg-white hover:bg-[#EFF7FF] border border-slate-200 hover:border-[#0D5EF4]/45 text-[#0B1C39] hover:text-[#0D5EF4] text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl transition-colors"
               >
                 <Sparkles className="w-4 h-4 text-[#0D5EF4]" />
-                <span>Auto Top-Up JEE Papers (25 Qs/Subject)</span>
+                <span>Auto Top-Up / Rebalance JEE Papers (25 Qs/Subject)</span>
               </button>
             )}
             <Link
