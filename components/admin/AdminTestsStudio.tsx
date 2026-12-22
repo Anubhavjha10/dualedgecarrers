@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Edit3,
   FileCheck2,
   FileQuestion,
@@ -41,6 +43,126 @@ export type TestsStudioTab = "papers" | "series" | "questions" | "categories";
 
 const STUDIO_POLL_INTERVAL_MS = 12_000;
 const FOCUS_REVALIDATE_THROTTLE_MS = 4_000;
+const SHOW_JEE_TOP_UP_TOOL = false;
+const PAGE_SIZE_OPTIONS = [25, 50, 75] as const;
+type PageSizeOption = (typeof PAGE_SIZE_OPTIONS)[number];
+
+function buildPageNumbers(
+  current: number,
+  totalPages: number
+): Array<number | "ellipsis"> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages: Array<number | "ellipsis"> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(totalPages - 1, current + 1);
+  if (start > 2) pages.push("ellipsis");
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (end < totalPages - 1) pages.push("ellipsis");
+  pages.push(totalPages);
+  return pages;
+}
+
+function PaginationBar({
+  totalItems,
+  currentPage,
+  pageSize,
+  itemLabel,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  totalItems: number;
+  currentPage: number;
+  pageSize: PageSizeOption;
+  itemLabel: string;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: PageSizeOption) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIdx = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const endIdx = Math.min(totalItems, safePage * pageSize);
+  const pageTokens = buildPageNumbers(safePage, totalPages);
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-[#5C6B7F]">
+        <span>
+          Showing{" "}
+          <strong className="text-[#0B1C39]">
+            {startIdx}–{endIdx}
+          </strong>{" "}
+          of <strong className="text-[#0B1C39]">{totalItems}</strong>{" "}
+          {itemLabel}
+        </span>
+
+        <label className="inline-flex items-center gap-1.5 font-semibold text-[#5C6B7F]">
+          <span>Rows per page:</span>
+          <select
+            value={pageSize}
+            onChange={(e) =>
+              onPageSizeChange(Number(e.target.value) as PageSizeOption)
+            }
+            className="rounded-lg bg-[#F3F6FA] border border-slate-200 px-2.5 py-1 text-xs font-bold text-[#0B1C39] focus:border-[#0D5EF4] focus:outline-none"
+          >
+            {PAGE_SIZE_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          disabled={safePage <= 1}
+          onClick={() => onPageChange(safePage - 1)}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#EFF7FF] hover:text-[#0D5EF4] disabled:opacity-45 disabled:hover:bg-white disabled:hover:text-[#0B1C39] text-xs font-bold text-[#0B1C39] transition-colors"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+          <span>Previous</span>
+        </button>
+
+        {pageTokens.map((tok, idx) =>
+          tok === "ellipsis" ? (
+            <span
+              key={`ellipsis-${idx}`}
+              className="px-2 text-xs font-bold text-slate-400 select-none"
+            >
+              …
+            </span>
+          ) : (
+            <button
+              key={tok}
+              type="button"
+              onClick={() => onPageChange(tok)}
+              className={`min-w-8 h-8 px-2.5 rounded-lg text-xs font-bold transition-colors ${
+                tok === safePage
+                  ? "bg-[#0D5EF4] text-white"
+                  : "border border-slate-200 bg-white text-[#0B1C39] hover:bg-[#EFF7FF] hover:text-[#0D5EF4]"
+              }`}
+            >
+              {tok}
+            </button>
+          )
+        )}
+
+        <button
+          type="button"
+          disabled={safePage >= totalPages}
+          onClick={() => onPageChange(safePage + 1)}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#EFF7FF] hover:text-[#0D5EF4] disabled:opacity-45 disabled:hover:bg-white disabled:hover:text-[#0B1C39] text-xs font-bold text-[#0B1C39] transition-colors"
+        >
+          <span>Next</span>
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 interface TabLoadState {
   loaded: boolean;
@@ -338,6 +460,8 @@ export default function AdminTestsStudio({
   const [deletingPaper, setDeletingPaper] = useState<TestPaper | null>(null);
   const [isDeletingPaper, setIsDeletingPaper] = useState(false);
   const [showJeeTopUpModal, setShowJeeTopUpModal] = useState(false);
+  const [papersPage, setPapersPage] = useState(1);
+  const [papersPageSize, setPapersPageSize] = useState<PageSizeOption>(25);
   const [toast, setToast] = useState<{
     type: "success" | "error";
     message: string;
@@ -371,6 +495,8 @@ export default function AdminTestsStudio({
   const [qSearch, setQSearch] = useState("");
   const [qSubject, setQSubject] = useState("All");
   const [qDifficulty, setQDifficulty] = useState("All");
+  const [questionsPage, setQuestionsPage] = useState(1);
+  const [questionsPageSize, setQuestionsPageSize] = useState<PageSizeOption>(25);
   const [showAddQuestion, setShowAddQuestion] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<TestQuestion | null>(
     null
@@ -444,6 +570,42 @@ export default function AdminTestsStudio({
       return matchSub && matchDiff && matchQuery;
     });
   }, [questions, qSubject, qDifficulty, qSearch]);
+
+  useEffect(() => {
+    setPapersPage(1);
+  }, [paperStream, paperPricing, paperStatus, paperSearch, papersPageSize]);
+
+  useEffect(() => {
+    setQuestionsPage(1);
+  }, [qSubject, qDifficulty, qSearch, questionsPageSize]);
+
+  const papersTotalPages = Math.max(
+    1,
+    Math.ceil(filteredPapers.length / papersPageSize)
+  );
+  const safePapersPage = Math.min(papersPage, papersTotalPages);
+  const paginatedPapers = useMemo(
+    () =>
+      filteredPapers.slice(
+        (safePapersPage - 1) * papersPageSize,
+        safePapersPage * papersPageSize
+      ),
+    [filteredPapers, safePapersPage, papersPageSize]
+  );
+
+  const questionsTotalPages = Math.max(
+    1,
+    Math.ceil(filteredQuestions.length / questionsPageSize)
+  );
+  const safeQuestionsPage = Math.min(questionsPage, questionsTotalPages);
+  const paginatedQuestions = useMemo(
+    () =>
+      filteredQuestions.slice(
+        (safeQuestionsPage - 1) * questionsPageSize,
+        safeQuestionsPage * questionsPageSize
+      ),
+    [filteredQuestions, safeQuestionsPage, questionsPageSize]
+  );
 
   const openSeriesModal = (bundle?: TestSeriesBundle) => {
     setSeriesPaperSearch("");
@@ -652,7 +814,7 @@ export default function AdminTestsStudio({
               />
               <span>{manualRefreshing ? "Refreshing..." : "Refresh"}</span>
             </button>
-            {activeTab === "papers" && (
+            {SHOW_JEE_TOP_UP_TOOL && activeTab === "papers" && (
               <button
                 type="button"
                 onClick={() => setShowJeeTopUpModal(true)}
@@ -821,36 +983,45 @@ export default function AdminTestsStudio({
                 }
               />
             ) : (
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-sm">
-                    <thead className="bg-[#FAFCFF] border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-[#5C6B7F]">
-                      <tr>
-                        <th className="py-3.5 px-5">Test Title</th>
-                        <th className="py-3.5 px-5">Category &amp; Sub-Category</th>
-                        <th className="py-3.5 px-5">Questions &amp; Marks</th>
-                        <th className="py-3.5 px-5">Pricing</th>
-                        <th className="py-3.5 px-5">Visibility</th>
-                        <th className="py-3.5 px-5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredPapers.map((t) => {
-                        const builderHref = `/admin/tests/${encodeURIComponent(t.id)}`;
-                        const isNavigating = navigatingPaperId === t.id;
-                        return (
-                          <tr
-                            key={t.id}
-                            onClick={() => {
-                              if (navigatingPaperId) return;
-                              setNavigatingPaperId(t.id);
-                              router.push(builderHref);
-                            }}
-                            className={`cursor-pointer hover:bg-[#FAFCFF] transition-colors align-middle ${
-                              isNavigating ? "opacity-60 pointer-events-none" : ""
-                            }`}
-                          >
-                            <td className="py-4 px-5 max-w-xs">
+              <div className="space-y-4">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead className="bg-[#FAFCFF] border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-[#5C6B7F]">
+                        <tr>
+                          <th className="py-3.5 px-4 w-16 text-center whitespace-nowrap">
+                            Sr. No.
+                          </th>
+                          <th className="py-3.5 px-5">Test Title</th>
+                          <th className="py-3.5 px-5">Category &amp; Sub-Category</th>
+                          <th className="py-3.5 px-5">Questions &amp; Marks</th>
+                          <th className="py-3.5 px-5">Pricing</th>
+                          <th className="py-3.5 px-5">Visibility</th>
+                          <th className="py-3.5 px-5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {paginatedPapers.map((t, idx) => {
+                          const srNo =
+                            (safePapersPage - 1) * papersPageSize + idx + 1;
+                          const builderHref = `/admin/tests/${encodeURIComponent(t.id)}`;
+                          const isNavigating = navigatingPaperId === t.id;
+                          return (
+                            <tr
+                              key={t.id}
+                              onClick={() => {
+                                if (navigatingPaperId) return;
+                                setNavigatingPaperId(t.id);
+                                router.push(builderHref);
+                              }}
+                              className={`cursor-pointer hover:bg-[#FAFCFF] transition-colors align-middle ${
+                                isNavigating ? "opacity-60 pointer-events-none" : ""
+                              }`}
+                            >
+                              <td className="py-4 px-4 text-center font-bold text-xs text-[#5C6B7F] tabular-nums whitespace-nowrap">
+                                {srNo}
+                              </td>
+                              <td className="py-4 px-5 max-w-xs">
                               <div className="font-bold text-[#0B1C39] truncate">
                                 {t.title}
                               </div>
@@ -953,9 +1124,22 @@ export default function AdminTestsStudio({
                           </tr>
                         );
                       })}
-                    </tbody>
-                  </table>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
+
+                <PaginationBar
+                  totalItems={filteredPapers.length}
+                  currentPage={safePapersPage}
+                  pageSize={papersPageSize}
+                  itemLabel="tests"
+                  onPageChange={setPapersPage}
+                  onPageSizeChange={(size) => {
+                    setPapersPageSize(size);
+                    setPapersPage(1);
+                  }}
+                />
               </div>
             )}
           </div>
@@ -1227,16 +1411,20 @@ export default function AdminTestsStudio({
                 }
               />
             ) : (
-              <div className="space-y-3">
-                {filteredQuestions.map((q, idx) => (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  {paginatedQuestions.map((q, idx) => {
+                    const srNo =
+                      (safeQuestionsPage - 1) * questionsPageSize + idx + 1;
+                    return (
                   <div
                     key={q.id}
                     className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                        <span className="bg-[#0D5EF4] text-white px-2.5 py-0.5 rounded-full">
-                          Q{idx + 1}
+                        <span className="bg-[#0D5EF4] text-white px-2.5 py-0.5 rounded-full tabular-nums">
+                          Sr. No. {srNo}
                         </span>
                         <span className="bg-[#EFF7FF] text-[#0D5EF4] px-2.5 py-0.5 rounded-full">
                           {q.subject} • {q.topic}
@@ -1311,7 +1499,21 @@ export default function AdminTestsStudio({
                       </p>
                     )}
                   </div>
-                ))}
+                    );
+                  })}
+                </div>
+
+                <PaginationBar
+                  totalItems={filteredQuestions.length}
+                  currentPage={safeQuestionsPage}
+                  pageSize={questionsPageSize}
+                  itemLabel="questions"
+                  onPageChange={setQuestionsPage}
+                  onPageSizeChange={(size) => {
+                    setQuestionsPageSize(size);
+                    setQuestionsPage(1);
+                  }}
+                />
               </div>
             )}
           </div>
@@ -1789,10 +1991,12 @@ export default function AdminTestsStudio({
         </div>
       )}
 
-      <AutoTopUpJeeModal
-        open={showJeeTopUpModal}
-        onClose={() => setShowJeeTopUpModal(false)}
-      />
+      {SHOW_JEE_TOP_UP_TOOL && (
+        <AutoTopUpJeeModal
+          open={showJeeTopUpModal}
+          onClose={() => setShowJeeTopUpModal(false)}
+        />
+      )}
     </AdminShell>
   );
 }
