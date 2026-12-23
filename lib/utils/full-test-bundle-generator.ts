@@ -5,6 +5,13 @@ import { buildAutoSlug } from "@/lib/utils/test-builder";
 export type BundleExamTrack = "JEE_MAIN" | "NEET";
 export type PlannedTestSourceType = "COMBINED_PAPERS" | "QUESTION_LIBRARY";
 
+export const JEE_SUBJECT_QUOTA = 25;
+export const NEET_PHYSICS_QUOTA = 45;
+export const NEET_CHEMISTRY_QUOTA = 45;
+export const NEET_BIOLOGY_QUOTA = 90;
+export const NEET_BOTANY_IDEAL_QUOTA = 45;
+export const NEET_ZOOLOGY_IDEAL_QUOTA = 45;
+
 export interface SubjectPoolSummary {
   subject: string;
   count: number;
@@ -18,6 +25,12 @@ export interface SubjectQuestionBreakdown {
   Botany: number;
   Zoology: number;
   Biology: number;
+}
+
+export interface NeetEnforcementAdjustment {
+  Physics: { original: number; trimmed: number; toppedUp: number; final: number };
+  Chemistry: { original: number; trimmed: number; toppedUp: number; final: number };
+  Biology: { original: number; trimmed: number; toppedUp: number; final: number };
 }
 
 export interface PlannedFullCourseTest {
@@ -35,6 +48,7 @@ export interface PlannedFullCourseTest {
     questionCount: number;
   }>;
   subjectBreakdown: SubjectQuestionBreakdown;
+  neetAdjustment?: NeetEnforcementAdjustment;
   questionIds: string[];
   totalQuestions: number;
   totalMarks: number;
@@ -197,6 +211,150 @@ function pickQuestionsLeastUsed(
   return picked;
 }
 
+/**
+ * Picks up to `targetCount` Biology questions (ideally 45 Botany + 45 Zoology,
+ * falling back to Biology-labeled questions and remaining unused Botany/Zoology).
+ */
+function pickNeetBiologyFromLibrary({
+  targetCount,
+  botanyPool,
+  zoologyPool,
+  biologyPool,
+  alreadyInTest,
+  globalUsage,
+  initialBotanyCount = 0,
+  initialZoologyCount = 0,
+}: {
+  targetCount: number;
+  botanyPool: TestQuestion[];
+  zoologyPool: TestQuestion[];
+  biologyPool: TestQuestion[];
+  alreadyInTest: Set<string>;
+  globalUsage: Map<string, number>;
+  initialBotanyCount?: number;
+  initialZoologyCount?: number;
+}): string[] {
+  if (targetCount <= 0) return [];
+
+  const pickedIds: string[] = [];
+  const desiredBotanyAdd = Math.min(
+    targetCount,
+    Math.max(0, NEET_BOTANY_IDEAL_QUOTA - initialBotanyCount)
+  );
+  const desiredZoologyAdd = Math.min(
+    targetCount - desiredBotanyAdd,
+    Math.max(0, NEET_ZOOLOGY_IDEAL_QUOTA - initialZoologyCount)
+  );
+
+  if (desiredBotanyAdd > 0) {
+    const botPicked = pickQuestionsLeastUsed(
+      botanyPool,
+      desiredBotanyAdd,
+      alreadyInTest,
+      globalUsage
+    );
+    for (const q of botPicked) {
+      alreadyInTest.add(q.id);
+      pickedIds.push(q.id);
+    }
+  }
+
+  if (desiredZoologyAdd > 0 && pickedIds.length < targetCount) {
+    const zooPicked = pickQuestionsLeastUsed(
+      zoologyPool,
+      Math.min(desiredZoologyAdd, targetCount - pickedIds.length),
+      alreadyInTest,
+      globalUsage
+    );
+    for (const q of zooPicked) {
+      alreadyInTest.add(q.id);
+      pickedIds.push(q.id);
+    }
+  }
+
+  // Fallback 1: explicit "Biology" label questions to complete the 90 Biology quota
+  if (pickedIds.length < targetCount) {
+    const bioPicked = pickQuestionsLeastUsed(
+      biologyPool,
+      targetCount - pickedIds.length,
+      alreadyInTest,
+      globalUsage
+    );
+    for (const q of bioPicked) {
+      alreadyInTest.add(q.id);
+      pickedIds.push(q.id);
+    }
+  }
+
+  // Fallback 2: extra unused Botany / Zoology questions if still below targetCount
+  if (pickedIds.length < targetCount) {
+    const extraBio = pickQuestionsLeastUsed(
+      [...botanyPool, ...zoologyPool],
+      targetCount - pickedIds.length,
+      alreadyInTest,
+      globalUsage
+    );
+    for (const q of extraBio) {
+      alreadyInTest.add(q.id);
+      pickedIds.push(q.id);
+    }
+  }
+
+  return pickedIds;
+}
+
+/**
+ * Balances and trims Biology-domain question IDs from a combined Biology paper
+ * down to at most 90 questions (preferring up to 45 Botany + 45 Zoology + Biology).
+ */
+function selectBalancedBiologyFromPaper(
+  paperBioIds: string[],
+  questionById: Map<string, TestQuestion>
+): { selectedIds: string[]; originalCount: number; trimmedCount: number } {
+  const uniqueIds = Array.from(new Set(paperBioIds.filter(Boolean)));
+  const originalCount = uniqueIds.length;
+  if (originalCount <= NEET_BIOLOGY_QUOTA) {
+    return { selectedIds: uniqueIds, originalCount, trimmedCount: 0 };
+  }
+
+  const botIds: string[] = [];
+  const zooIds: string[] = [];
+  const bioIds: string[] = [];
+  const otherIds: string[] = [];
+
+  for (const id of uniqueIds) {
+    const q = questionById.get(id);
+    const sub = q ? normalizeBundleSubject(q.subject) : null;
+    if (sub === "Botany") botIds.push(id);
+    else if (sub === "Zoology") zooIds.push(id);
+    else if (sub === "Biology") bioIds.push(id);
+    else otherIds.push(id);
+  }
+
+  const selected: string[] = [
+    ...botIds.slice(0, NEET_BOTANY_IDEAL_QUOTA),
+    ...zooIds.slice(0, NEET_ZOOLOGY_IDEAL_QUOTA),
+  ];
+
+  const remainingPools = [
+    ...bioIds,
+    ...botIds.slice(NEET_BOTANY_IDEAL_QUOTA),
+    ...zooIds.slice(NEET_ZOOLOGY_IDEAL_QUOTA),
+    ...otherIds,
+  ];
+
+  for (const id of remainingPools) {
+    if (selected.length >= NEET_BIOLOGY_QUOTA) break;
+    selected.push(id);
+  }
+
+  return {
+    selectedIds: selected.slice(0, NEET_BIOLOGY_QUOTA),
+    originalCount,
+    trimmedCount: Math.max(0, originalCount - NEET_BIOLOGY_QUOTA),
+  };
+}
+
 type BiologyPoolUnit =
   | {
       kind: "single";
@@ -244,7 +402,7 @@ export function buildFullCourseBundlePlan({
     for (const p of jeePapers) {
       const counts = countSubjectsInPaper(p, questionById);
       if (
-        counts.Physics === 25 &&
+        counts.Physics === JEE_SUBJECT_QUOTA &&
         counts.Chemistry === 0 &&
         counts.Mathematics === 0 &&
         counts.Botany === 0 &&
@@ -252,7 +410,7 @@ export function buildFullCourseBundlePlan({
       ) {
         physicsPool.push(p);
       } else if (
-        counts.Chemistry === 25 &&
+        counts.Chemistry === JEE_SUBJECT_QUOTA &&
         counts.Physics === 0 &&
         counts.Mathematics === 0 &&
         counts.Botany === 0 &&
@@ -260,7 +418,7 @@ export function buildFullCourseBundlePlan({
       ) {
         chemistryPool.push(p);
       } else if (
-        counts.Mathematics === 25 &&
+        counts.Mathematics === JEE_SUBJECT_QUOTA &&
         counts.Physics === 0 &&
         counts.Chemistry === 0 &&
         counts.Botany === 0 &&
@@ -354,8 +512,7 @@ export function buildFullCourseBundlePlan({
   }
 
   // ---------------------------------------------------------------------------
-  // NEET TRACK: Phase 1 (Combined Papers with Biology Pool + Bot/Zoo fallback)
-  //           + Phase 2 (Auto-Generate remaining from Question Library)
+  // NEET TRACK: Strict 45 Physics / 45 Chemistry / 90 Biology = 180 Qs (720 Marks)
   // ---------------------------------------------------------------------------
   const neetPapers = allPapers
     .filter((p) => {
@@ -399,7 +556,6 @@ export function buildFullCourseBundlePlan({
       counts.Mathematics === 0 &&
       (titleHasBiology || bioSum > 0)
     ) {
-      // Combined Biology paper OR Botany/Zoology fallback classification
       if (
         titleHasBiology ||
         counts.Biology > 0 ||
@@ -419,7 +575,10 @@ export function buildFullCourseBundlePlan({
     zoologyOnlyPool.length
   );
   const biologyPoolUnits: BiologyPoolUnit[] = [
-    ...combinedBiologyPapers.map((paper) => ({ kind: "single" as const, paper })),
+    ...combinedBiologyPapers.map((paper) => ({
+      kind: "single" as const,
+      paper,
+    })),
     ...Array.from({ length: fallbackPairCount }, (_, idx) => ({
       kind: "pair" as const,
       botanyPaper: botanyOnlyPool[idx],
@@ -447,88 +606,7 @@ export function buildFullCourseBundlePlan({
   const phase1Count = Math.min(detectedBundles, desiredTotal);
   const phase2Count = Math.max(0, desiredTotal - detectedBundles);
 
-  const plannedTests: PlannedFullCourseTest[] = [];
-
-  // Phase 1: Pair Existing Single-Subject Papers
-  for (let i = 0; i < phase1Count; i++) {
-    const phy = physicsPool[i];
-    const chem = chemistryPool[i];
-    const bioUnit = biologyPoolUnits[i];
-
-    const numLabel = String(i + 1).padStart(2, "0");
-    const title = `NEET Full Course Test ${numLabel}`;
-    const isDuplicate = existingTitleSet.has(title.toLowerCase());
-
-    const bioIds =
-      bioUnit.kind === "single"
-        ? bioUnit.paper.questionIds
-        : [...bioUnit.botanyPaper.questionIds, ...bioUnit.zoologyPaper.questionIds];
-
-    const combinedIds = Array.from(
-      new Set([...phy.questionIds, ...chem.questionIds, ...bioIds])
-    );
-
-    const sourcePapers: PlannedFullCourseTest["sourcePapers"] = [
-      {
-        subject: "Physics",
-        paperId: phy.id,
-        paperTitle: phy.title,
-        questionCount: phy.questionIds.length,
-      },
-      {
-        subject: "Chemistry",
-        paperId: chem.id,
-        paperTitle: chem.title,
-        questionCount: chem.questionIds.length,
-      },
-      ...(bioUnit.kind === "single"
-        ? [
-            {
-              subject: "Biology",
-              paperId: bioUnit.paper.id,
-              paperTitle: bioUnit.paper.title,
-              questionCount: bioUnit.paper.questionIds.length,
-            },
-          ]
-        : [
-            {
-              subject: "Botany",
-              paperId: bioUnit.botanyPaper.id,
-              paperTitle: bioUnit.botanyPaper.title,
-              questionCount: bioUnit.botanyPaper.questionIds.length,
-            },
-            {
-              subject: "Zoology",
-              paperId: bioUnit.zoologyPaper.id,
-              paperTitle: bioUnit.zoologyPaper.title,
-              questionCount: bioUnit.zoologyPaper.questionIds.length,
-            },
-          ]),
-    ];
-
-    const totalQuestions = combinedIds.length;
-    const totalMarks = totalQuestions * 4;
-
-    plannedTests.push({
-      index: i + 1,
-      title,
-      slug: allocateUniqueSlug(title, usedSlugs),
-      mainCategory: "Medical",
-      examCategory: "NEET",
-      subjectLabel: "Physics, Chemistry, Botany, Zoology",
-      sourceType: "COMBINED_PAPERS",
-      sourcePapers,
-      subjectBreakdown: countSubjectsFromIds(combinedIds, questionById),
-      questionIds: combinedIds,
-      totalQuestions,
-      totalMarks,
-      durationMinutes: 200,
-      price: 59,
-      isDuplicate,
-    });
-  }
-
-  // Library Question Pools for Phase 2
+  // Library Question Pools for top-up & Phase 2 generation
   const libPhysics = libraryQuestions.filter(
     (q) => normalizeBundleSubject(q.subject) === "Physics"
   );
@@ -555,17 +633,197 @@ export function buildFullCourseBundlePlan({
       libBotany.length + libZoology.length + libBiology.length,
   };
 
-  // Seed usage counts with any Phase 1 questions so Phase 2 prefers unused questions
   const globalUsage = new Map<string, number>();
-  for (const t of plannedTests) {
-    for (const qid of t.questionIds) {
-      globalUsage.set(qid, (globalUsage.get(qid) ?? 0) + 1);
+  const plannedTests: PlannedFullCourseTest[] = [];
+
+  // Phase 1: Pair Existing Single-Subject Papers with strict 45 / 45 / 90 enforcement
+  for (let i = 0; i < phase1Count; i++) {
+    const phy = physicsPool[i];
+    const chem = chemistryPool[i];
+    const bioUnit = biologyPoolUnits[i];
+
+    const numLabel = String(i + 1).padStart(2, "0");
+    const title = `NEET Full Course Test ${numLabel}`;
+    const isDuplicate = existingTitleSet.has(title.toLowerCase());
+
+    const alreadyInTest = new Set<string>();
+
+    // Physics: slice to 45 or top up from library to 45
+    const rawPhyIds = Array.from(new Set(phy.questionIds.filter(Boolean)));
+    const keptPhy = rawPhyIds.slice(0, NEET_PHYSICS_QUOTA);
+    keptPhy.forEach((id) => alreadyInTest.add(id));
+    const phyTrimmed = Math.max(0, rawPhyIds.length - NEET_PHYSICS_QUOTA);
+    const phyNeeded = Math.max(0, NEET_PHYSICS_QUOTA - keptPhy.length);
+    const phyTopUp =
+      phyNeeded > 0
+        ? pickQuestionsLeastUsed(libPhysics, phyNeeded, alreadyInTest, globalUsage)
+        : [];
+    phyTopUp.forEach((q) => alreadyInTest.add(q.id));
+    const finalPhyIds = [...keptPhy, ...phyTopUp.map((q) => q.id)];
+
+    // Chemistry: slice to 45 or top up from library to 45
+    const rawChemIds = Array.from(new Set(chem.questionIds.filter(Boolean))).filter(
+      (id) => !alreadyInTest.has(id)
+    );
+    const keptChem = rawChemIds.slice(0, NEET_CHEMISTRY_QUOTA);
+    keptChem.forEach((id) => alreadyInTest.add(id));
+    const chemTrimmed = Math.max(0, rawChemIds.length - NEET_CHEMISTRY_QUOTA);
+    const chemNeeded = Math.max(0, NEET_CHEMISTRY_QUOTA - keptChem.length);
+    const chemTopUp =
+      chemNeeded > 0
+        ? pickQuestionsLeastUsed(
+            libChemistry,
+            chemNeeded,
+            alreadyInTest,
+            globalUsage
+          )
+        : [];
+    chemTopUp.forEach((q) => alreadyInTest.add(q.id));
+    const finalChemIds = [...keptChem, ...chemTopUp.map((q) => q.id)];
+
+    // Biology (Botany + Zoology): balance & slice to 90 or top up from library to 90
+    const rawBioIdsAll =
+      bioUnit.kind === "single"
+        ? bioUnit.paper.questionIds
+        : [...bioUnit.botanyPaper.questionIds, ...bioUnit.zoologyPaper.questionIds];
+    const cleanBioInput = Array.from(new Set(rawBioIdsAll.filter(Boolean))).filter(
+      (id) => !alreadyInTest.has(id)
+    );
+    const balancedBio = selectBalancedBiologyFromPaper(
+      cleanBioInput,
+      questionById
+    );
+    balancedBio.selectedIds.forEach((id) => alreadyInTest.add(id));
+
+    const keptBioCounts = countSubjectsFromIds(
+      balancedBio.selectedIds,
+      questionById
+    );
+    const bioNeeded = Math.max(
+      0,
+      NEET_BIOLOGY_QUOTA - balancedBio.selectedIds.length
+    );
+    const bioTopUpIds =
+      bioNeeded > 0
+        ? pickNeetBiologyFromLibrary({
+            targetCount: bioNeeded,
+            botanyPool: libBotany,
+            zoologyPool: libZoology,
+            biologyPool: libBiology,
+            alreadyInTest,
+            globalUsage,
+            initialBotanyCount: keptBioCounts.Botany,
+            initialZoologyCount: keptBioCounts.Zoology,
+          })
+        : [];
+    const finalBioIds = [...balancedBio.selectedIds, ...bioTopUpIds];
+
+    const combinedIds = [...finalPhyIds, ...finalChemIds, ...finalBioIds];
+
+    if (!isDuplicate) {
+      combinedIds.forEach((qid) =>
+        globalUsage.set(qid, (globalUsage.get(qid) ?? 0) + 1)
+      );
     }
+
+    const sourcePapers: PlannedFullCourseTest["sourcePapers"] = [
+      {
+        subject: "Physics",
+        paperId: phy.id,
+        paperTitle: phy.title,
+        questionCount: rawPhyIds.length,
+      },
+      {
+        subject: "Chemistry",
+        paperId: chem.id,
+        paperTitle: chem.title,
+        questionCount: rawChemIds.length,
+      },
+      ...(bioUnit.kind === "single"
+        ? [
+            {
+              subject: "Biology",
+              paperId: bioUnit.paper.id,
+              paperTitle: bioUnit.paper.title,
+              questionCount: cleanBioInput.length,
+            },
+          ]
+        : [
+            {
+              subject: "Botany",
+              paperId: bioUnit.botanyPaper.id,
+              paperTitle: bioUnit.botanyPaper.title,
+              questionCount: bioUnit.botanyPaper.questionIds.length,
+            },
+            {
+              subject: "Zoology",
+              paperId: bioUnit.zoologyPaper.id,
+              paperTitle: bioUnit.zoologyPaper.title,
+              questionCount: bioUnit.zoologyPaper.questionIds.length,
+            },
+          ]),
+    ];
+
+    const shortageParts: string[] = [];
+    if (finalPhyIds.length < NEET_PHYSICS_QUOTA) {
+      shortageParts.push(`Physics ${finalPhyIds.length}/${NEET_PHYSICS_QUOTA}`);
+    }
+    if (finalChemIds.length < NEET_CHEMISTRY_QUOTA) {
+      shortageParts.push(
+        `Chemistry ${finalChemIds.length}/${NEET_CHEMISTRY_QUOTA}`
+      );
+    }
+    if (finalBioIds.length < NEET_BIOLOGY_QUOTA) {
+      shortageParts.push(`Biology ${finalBioIds.length}/${NEET_BIOLOGY_QUOTA}`);
+    }
+
+    const totalQuestions = combinedIds.length;
+    const totalMarks = totalQuestions * 4;
+
+    plannedTests.push({
+      index: i + 1,
+      title,
+      slug: allocateUniqueSlug(title, usedSlugs),
+      mainCategory: "Medical",
+      examCategory: "NEET",
+      subjectLabel: "Physics, Chemistry, Botany, Zoology",
+      sourceType: "COMBINED_PAPERS",
+      sourcePapers,
+      subjectBreakdown: countSubjectsFromIds(combinedIds, questionById),
+      neetAdjustment: {
+        Physics: {
+          original: rawPhyIds.length,
+          trimmed: phyTrimmed,
+          toppedUp: phyTopUp.length,
+          final: finalPhyIds.length,
+        },
+        Chemistry: {
+          original: rawChemIds.length,
+          trimmed: chemTrimmed,
+          toppedUp: chemTopUp.length,
+          final: finalChemIds.length,
+        },
+        Biology: {
+          original: balancedBio.originalCount,
+          trimmed: balancedBio.trimmedCount,
+          toppedUp: bioTopUpIds.length,
+          final: finalBioIds.length,
+        },
+      },
+      questionIds: combinedIds,
+      totalQuestions,
+      totalMarks,
+      durationMinutes: 180,
+      price: 59,
+      isDuplicate,
+      shortageWarning:
+        shortageParts.length > 0
+          ? `Library shortage prevented full 45/45/90 quota: ${shortageParts.join(", ")}`
+          : undefined,
+    });
   }
 
-  const neetLibraryWarnings: string[] = [];
-
-  // Phase 2: Auto-Generate Remaining Tests from Question Library (50 Phy + 50 Chem + 50 Bot + 50 Zoo)
+  // Phase 2: Auto-Generate Remaining Tests from Question Library (45 Phy + 45 Chem + 90 Bio = 180 Qs)
   let nonDuplicateLibTests = 0;
   for (let offset = 0; offset < phase2Count; offset++) {
     const seqNumber = detectedBundles + offset + 1;
@@ -576,7 +834,7 @@ export function buildFullCourseBundlePlan({
     const alreadyInTest = new Set<string>();
     const pickedPhysics = pickQuestionsLeastUsed(
       libPhysics,
-      50,
+      NEET_PHYSICS_QUOTA,
       alreadyInTest,
       globalUsage
     );
@@ -584,62 +842,25 @@ export function buildFullCourseBundlePlan({
 
     const pickedChemistry = pickQuestionsLeastUsed(
       libChemistry,
-      50,
+      NEET_CHEMISTRY_QUOTA,
       alreadyInTest,
       globalUsage
     );
     pickedChemistry.forEach((q) => alreadyInTest.add(q.id));
 
-    const pickedBotany = pickQuestionsLeastUsed(
-      libBotany,
-      50,
+    const pickedBioIds = pickNeetBiologyFromLibrary({
+      targetCount: NEET_BIOLOGY_QUOTA,
+      botanyPool: libBotany,
+      zoologyPool: libZoology,
+      biologyPool: libBiology,
       alreadyInTest,
-      globalUsage
-    );
-    pickedBotany.forEach((q) => alreadyInTest.add(q.id));
-
-    const pickedZoology = pickQuestionsLeastUsed(
-      libZoology,
-      50,
-      alreadyInTest,
-      globalUsage
-    );
-    pickedZoology.forEach((q) => alreadyInTest.add(q.id));
-
-    // Complete 100-question Biology quota from "Biology" pool if Botany or Zoology < 50
-    const bioPickedSoFar = pickedBotany.length + pickedZoology.length;
-    const bioFallbackNeeded = Math.max(0, 100 - bioPickedSoFar);
-    const pickedBiologyFallback = pickQuestionsLeastUsed(
-      libBiology,
-      bioFallbackNeeded,
-      alreadyInTest,
-      globalUsage
-    );
-    pickedBiologyFallback.forEach((q) => alreadyInTest.add(q.id));
-
-    // If still below 100 Biology quota, allow extra unused Botany/Zoology questions
-    const remainingBioQuota = Math.max(
-      0,
-      100 - (bioPickedSoFar + pickedBiologyFallback.length)
-    );
-    const pickedExtraBio =
-      remainingBioQuota > 0
-        ? pickQuestionsLeastUsed(
-            [...libBotany, ...libZoology],
-            remainingBioQuota,
-            alreadyInTest,
-            globalUsage
-          )
-        : [];
-    pickedExtraBio.forEach((q) => alreadyInTest.add(q.id));
+      globalUsage,
+    });
 
     const combinedIds = [
       ...pickedPhysics.map((q) => q.id),
       ...pickedChemistry.map((q) => q.id),
-      ...pickedBotany.map((q) => q.id),
-      ...pickedZoology.map((q) => q.id),
-      ...pickedBiologyFallback.map((q) => q.id),
-      ...pickedExtraBio.map((q) => q.id),
+      ...pickedBioIds,
     ];
 
     if (!isDuplicate) {
@@ -652,25 +873,18 @@ export function buildFullCourseBundlePlan({
     const totalQuestions = combinedIds.length;
     const totalMarks = totalQuestions * 4;
     const shortageParts: string[] = [];
-    if (pickedPhysics.length < 50) {
-      shortageParts.push(`Physics ${pickedPhysics.length}/50`);
+    if (pickedPhysics.length < NEET_PHYSICS_QUOTA) {
+      shortageParts.push(
+        `Physics ${pickedPhysics.length}/${NEET_PHYSICS_QUOTA}`
+      );
     }
-    if (pickedChemistry.length < 50) {
-      shortageParts.push(`Chemistry ${pickedChemistry.length}/50`);
+    if (pickedChemistry.length < NEET_CHEMISTRY_QUOTA) {
+      shortageParts.push(
+        `Chemistry ${pickedChemistry.length}/${NEET_CHEMISTRY_QUOTA}`
+      );
     }
-    if (
-      pickedBotany.length +
-        pickedZoology.length +
-        pickedBiologyFallback.length +
-        pickedExtraBio.length <
-      100
-    ) {
-      const gotBio =
-        pickedBotany.length +
-        pickedZoology.length +
-        pickedBiologyFallback.length +
-        pickedExtraBio.length;
-      shortageParts.push(`Biology ${gotBio}/100`);
+    if (pickedBioIds.length < NEET_BIOLOGY_QUOTA) {
+      shortageParts.push(`Biology ${pickedBioIds.length}/${NEET_BIOLOGY_QUOTA}`);
     }
 
     plannedTests.push({
@@ -683,10 +897,30 @@ export function buildFullCourseBundlePlan({
       sourceType: "QUESTION_LIBRARY",
       sourcePapers: [],
       subjectBreakdown: countSubjectsFromIds(combinedIds, questionById),
+      neetAdjustment: {
+        Physics: {
+          original: 0,
+          trimmed: 0,
+          toppedUp: pickedPhysics.length,
+          final: pickedPhysics.length,
+        },
+        Chemistry: {
+          original: 0,
+          trimmed: 0,
+          toppedUp: pickedChemistry.length,
+          final: pickedChemistry.length,
+        },
+        Biology: {
+          original: 0,
+          trimmed: 0,
+          toppedUp: pickedBioIds.length,
+          final: pickedBioIds.length,
+        },
+      },
       questionIds: combinedIds,
       totalQuestions,
       totalMarks,
-      durationMinutes: 200,
+      durationMinutes: 180,
       price: 59,
       isDuplicate,
       shortageWarning:
@@ -696,35 +930,39 @@ export function buildFullCourseBundlePlan({
     });
   }
 
+  const neetLibraryWarnings: string[] = [];
   if (phase2Count > 0) {
-    if (libPhysics.length < 50) {
+    if (libPhysics.length < NEET_PHYSICS_QUOTA) {
       neetLibraryWarnings.push(
-        `Physics library has ${libPhysics.length} questions (50 required per full NEET test).`
+        `Physics library has ${libPhysics.length} questions (${NEET_PHYSICS_QUOTA} required per NEET test).`
       );
-    } else if (libPhysics.length < nonDuplicateLibTests * 50) {
+    } else if (libPhysics.length < nonDuplicateLibTests * NEET_PHYSICS_QUOTA) {
       neetLibraryWarnings.push(
-        `Physics library has ${libPhysics.length} unique questions; ${nonDuplicateLibTests} auto-generated tests need ${nonDuplicateLibTests * 50} to avoid any cross-test reuse.`
+        `Physics library has ${libPhysics.length} unique questions; ${nonDuplicateLibTests} auto-generated tests need ${nonDuplicateLibTests * NEET_PHYSICS_QUOTA} to avoid cross-test reuse.`
       );
     }
 
-    if (libChemistry.length < 50) {
+    if (libChemistry.length < NEET_CHEMISTRY_QUOTA) {
       neetLibraryWarnings.push(
-        `Chemistry library has ${libChemistry.length} questions (50 required per full NEET test).`
+        `Chemistry library has ${libChemistry.length} questions (${NEET_CHEMISTRY_QUOTA} required per NEET test).`
       );
-    } else if (libChemistry.length < nonDuplicateLibTests * 50) {
+    } else if (
+      libChemistry.length <
+      nonDuplicateLibTests * NEET_CHEMISTRY_QUOTA
+    ) {
       neetLibraryWarnings.push(
-        `Chemistry library has ${libChemistry.length} unique questions; ${nonDuplicateLibTests} auto-generated tests need ${nonDuplicateLibTests * 50} to avoid any cross-test reuse.`
+        `Chemistry library has ${libChemistry.length} unique questions; ${nonDuplicateLibTests} auto-generated tests need ${nonDuplicateLibTests * NEET_CHEMISTRY_QUOTA} to avoid cross-test reuse.`
       );
     }
 
     const totalBioAvail = neetLibraryAvailability.combinedBiologyTotal;
-    if (totalBioAvail < 100) {
+    if (totalBioAvail < NEET_BIOLOGY_QUOTA) {
       neetLibraryWarnings.push(
-        `Combined Biology library (Botany + Zoology + Biology) has ${totalBioAvail} questions (100 required per full NEET test).`
+        `Combined Biology library (Botany + Zoology + Biology) has ${totalBioAvail} questions (${NEET_BIOLOGY_QUOTA} required per NEET test).`
       );
-    } else if (totalBioAvail < nonDuplicateLibTests * 100) {
+    } else if (totalBioAvail < nonDuplicateLibTests * NEET_BIOLOGY_QUOTA) {
       neetLibraryWarnings.push(
-        `Combined Biology library has ${totalBioAvail} unique questions; ${nonDuplicateLibTests} auto-generated tests need ${nonDuplicateLibTests * 100} to avoid any cross-test reuse.`
+        `Combined Biology library has ${totalBioAvail} unique questions; ${nonDuplicateLibTests} auto-generated tests need ${nonDuplicateLibTests * NEET_BIOLOGY_QUOTA} to avoid cross-test reuse.`
       );
     }
   }

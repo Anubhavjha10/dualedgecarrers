@@ -13,9 +13,11 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  ShieldCheck,
   Stethoscope,
 } from "lucide-react";
 import AdminShell from "@/components/admin/AdminShell";
+import FixTestMarksModal from "@/components/admin/FixTestMarksModal";
 import {
   createTestPaperApi,
   createTestSeriesApi,
@@ -23,9 +25,13 @@ import {
   getTestPapersApi,
   mapBackendQuestionToFrontend,
   mapBackendTestPaperToFrontend,
+  updateQuestionApi,
 } from "@/lib/services/platform-api";
 import {
   buildFullCourseBundlePlan,
+  NEET_BIOLOGY_QUOTA,
+  NEET_CHEMISTRY_QUOTA,
+  NEET_PHYSICS_QUOTA,
   type BundleExamTrack,
 } from "@/lib/utils/full-test-bundle-generator";
 import { usePlatform } from "@/lib/context/PlatformContext";
@@ -35,6 +41,7 @@ interface BundleExecutionReport {
   trackLabel: string;
   createdFromPapers: number;
   createdFromLibrary: number;
+  normalizedQuestionsCount: number;
   skippedDuplicateCount: number;
   failedItems: Array<{ title: string; error: string }>;
   createdTitles: string[];
@@ -54,6 +61,7 @@ export default function AdminFullTestBundlePage() {
   const [neetDesiredInput, setNeetDesiredInput] = useState<string>("");
   const [neetDesiredTouched, setNeetDesiredTouched] = useState(false);
   const [groupInTestSeries, setGroupInTestSeries] = useState(false);
+  const [showFixMarksModal, setShowFixMarksModal] = useState(false);
 
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState<{
@@ -89,6 +97,11 @@ export default function AdminFullTestBundlePage() {
     void loadPools();
   }, [loadPools]);
 
+  const questionById = useMemo(
+    () => new Map(libraryQuestions.map((q) => [q.id, q])),
+    [libraryQuestions]
+  );
+
   const jeePlan = useMemo(
     () =>
       buildFullCourseBundlePlan({
@@ -99,7 +112,6 @@ export default function AdminFullTestBundlePage() {
     [allPapers, libraryQuestions]
   );
 
-  // Compute baseline NEET detected count first so input defaults cleanly to detectedBundles
   const neetBaselinePlan = useMemo(
     () =>
       buildFullCourseBundlePlan({
@@ -148,6 +160,8 @@ export default function AdminFullTestBundlePage() {
 
     let createdFromPapers = 0;
     let createdFromLibrary = 0;
+    let normalizedQuestionsCount = 0;
+    const normalizedQuestionIds = new Set<string>();
     const createdIds: string[] = [];
     const createdTitles: string[] = [];
     const failedItems: Array<{ title: string; error: string }> = [];
@@ -159,6 +173,33 @@ export default function AdminFullTestBundlePage() {
         total: toCreate.length,
         currentTitle: spec.title,
       });
+
+      // Enforce marks: 4 and negativeMarks: 1 on all questions attached to this new bundle
+      for (const qid of spec.questionIds) {
+        if (normalizedQuestionIds.has(qid)) continue;
+        const q = questionById.get(qid);
+        if (q && (q.marks !== 4 || q.negativeMarks !== 1)) {
+          try {
+            await updateQuestionApi(q.id, {
+              ...q,
+              marks: 4,
+              negativeMarks: 1,
+            });
+            normalizedQuestionIds.add(qid);
+            normalizedQuestionsCount += 1;
+          } catch (err) {
+            failedItems.push({
+              title: `${spec.title} (Question ${q.id} +4/-1)`,
+              error:
+                err instanceof Error
+                  ? err.message
+                  : "Failed to enforce +4/-1 marks on attached question.",
+            });
+          }
+        } else {
+          normalizedQuestionIds.add(qid);
+        }
+      }
 
       try {
         const saved = await createTestPaperApi({
@@ -237,6 +278,7 @@ export default function AdminFullTestBundlePage() {
       trackLabel: plan.trackLabel,
       createdFromPapers,
       createdFromLibrary,
+      normalizedQuestionsCount,
       skippedDuplicateCount: plan.duplicateCount,
       failedItems,
       createdTitles,
@@ -253,10 +295,32 @@ export default function AdminFullTestBundlePage() {
   return (
     <AdminShell
       title="Full Test Bundle Automation"
-      subtitle="Combine single-subject papers into complete JEE Main & NEET Full Course Tests, or auto-generate additional NEET tests from the Question Library."
+      subtitle="Combine single-subject papers into strict JEE Main (75 Qs · 300 Marks) & NEET (180 Qs · 720 Marks) Full Course Tests, or normalize existing marks."
     >
       <div className="space-y-6">
-        {/* Top Action Cards */}
+        {/* Top Utility Bar with One-Click Marks Fix */}
+        <div className="bg-white rounded-2xl border border-slate-200 px-5 py-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-[#5C6B7F]">
+            <p className="font-bold text-[#0B1C39] text-sm">
+              Marks Normalization Guard (+4 / -1)
+            </p>
+            <p>
+              Fix any JEE Main (e.g. 302 → 300 Marks) or NEET papers where
+              individual questions deviate from +4 / -1.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={generating}
+            onClick={() => setShowFixMarksModal(true)}
+            className="inline-flex items-center gap-2 bg-[#EFF7FF] hover:bg-blue-100 border border-blue-200 text-[#0D5EF4] text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl transition-colors disabled:opacity-50"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Fix Test Marks (+4 / -1)</span>
+          </button>
+        </div>
+
+        {/* Two Track Action Cards */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* JEE Main Card */}
           <div
@@ -288,8 +352,8 @@ export default function AdminFullTestBundlePage() {
 
               <p className="mt-3 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
                 Pairs 1 unique 25-Q Physics + 1 unique 25-Q Chemistry + 1 unique
-                25-Q Mathematics paper into <strong>75 Qs · 300 Marks</strong>{" "}
-                (+4 / -1).
+                25-Q Mathematics paper into{" "}
+                <strong>75 Qs · 300 Marks</strong> (100 + 100 + 100, +4 / -1).
               </p>
 
               <div className="mt-4 rounded-xl bg-[#F7FAFE] border border-slate-200/80 px-4 py-3 text-xs font-semibold text-[#0B1C39] flex flex-wrap items-center justify-between gap-2">
@@ -323,7 +387,7 @@ export default function AdminFullTestBundlePage() {
             </button>
           </div>
 
-          {/* NEET Card with Combined Biology Pool + Total NEET Tests Needed Input */}
+          {/* NEET Card (45 / 45 / 90 = 180 Qs • 720 Marks) */}
           <div
             className={`rounded-2xl border p-6 transition-all bg-white flex flex-col justify-between ${
               activeTrack === "NEET"
@@ -352,10 +416,13 @@ export default function AdminFullTestBundlePage() {
               </div>
 
               <p className="mt-3 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
-                Pairs Physics + Chemistry + Combined Biology papers (with
-                Botany/Zoology fallback), and auto-generates additional 200-Q
-                tests (50 Phy + 50 Chem + 50 Bot + 50 Zoo) from the Question
-                Library if more are needed.
+                Strictly enforces{" "}
+                <strong>
+                  {NEET_PHYSICS_QUOTA} Physics + {NEET_CHEMISTRY_QUOTA}{" "}
+                  Chemistry + {NEET_BIOLOGY_QUOTA} Biology = 180 Qs · 720 Marks
+                </strong>{" "}
+                (+4 / -1), trimming excess or topping up shortages from the
+                Question Library.
               </p>
 
               <div className="mt-4 rounded-xl bg-[#F7FAFE] border border-slate-200/80 px-4 py-3 text-xs font-semibold text-[#0B1C39] flex flex-wrap items-center justify-between gap-2">
@@ -474,11 +541,14 @@ export default function AdminFullTestBundlePage() {
                   <h3 className="text-sm font-bold text-[#0B1C39]">
                     {report.trackLabel} — Summary Report
                   </h3>
-                  {report.bundleCreatedTitle && (
-                    <p className="text-xs text-emerald-800 font-semibold">
-                      Also grouped into Test Series: {report.bundleCreatedTitle}
-                    </p>
-                  )}
+                  <p className="text-xs text-[#5C6B7F]">
+                    {report.normalizedQuestionsCount > 0
+                      ? `Normalized ${report.normalizedQuestionsCount} attached question(s) to +4 / -1 marks.`
+                      : "All attached questions verified at +4 / -1 marks."}
+                    {report.bundleCreatedTitle
+                      ? ` Grouped into: ${report.bundleCreatedTitle}.`
+                      : ""}
+                  </p>
                 </div>
               </div>
 
@@ -572,7 +642,8 @@ export default function AdminFullTestBundlePage() {
                       {activePlan.maxBundles === 1 ? "" : "s"}
                     </strong>{" "}
                     ({activePlan.creatableCount} new,{" "}
-                    {activePlan.duplicateCount} already existing).
+                    {activePlan.duplicateCount} already existing) · 25 / 25 / 25
+                    = 75 Qs · 300 Marks.
                   </p>
                 ) : (
                   <div className="text-xs text-[#5C6B7F] mt-1 space-y-0.5">
@@ -591,11 +662,12 @@ export default function AdminFullTestBundlePage() {
                         Auto-Generated from Library:
                       </strong>{" "}
                       {activePlan.fromLibraryCount} (Total Needed:{" "}
-                      {activePlan.totalDesired}) · New to Create:{" "}
+                      {activePlan.totalDesired}) · Pattern:{" "}
+                      <strong>45 / 45 / 90 = 180 Qs · 720 Marks</strong> · New:{" "}
                       <strong className="text-[#0B1C39]">
                         {activePlan.creatableCount}
                       </strong>{" "}
-                      · Duplicates to Skip: {activePlan.duplicateCount}
+                      · Skip Duplicates: {activePlan.duplicateCount}
                     </p>
                   </div>
                 )}
@@ -638,63 +710,68 @@ export default function AdminFullTestBundlePage() {
               </div>
             </div>
 
-            {/* NEET Question Library Availability & Warnings */}
-            {activePlan.track === "NEET" && activePlan.neetLibraryAvailability && (
-              <div className="space-y-2 pt-1">
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold bg-white border border-slate-200/90 rounded-xl px-3.5 py-2.5">
-                  <span className="inline-flex items-center gap-1 text-[#0D5EF4] font-bold">
-                    <Database className="w-3.5 h-3.5" />
-                    <span>Question Library Pool:</span>
-                  </span>
-                  <span className="text-[#0B1C39]">
-                    Physics:{" "}
-                    <strong>{activePlan.neetLibraryAvailability.Physics}</strong>
-                  </span>
-                  <span className="text-slate-300">|</span>
-                  <span className="text-[#0B1C39]">
-                    Chemistry:{" "}
-                    <strong>
-                      {activePlan.neetLibraryAvailability.Chemistry}
-                    </strong>
-                  </span>
-                  <span className="text-slate-300">|</span>
-                  <span className="text-[#0B1C39]">
-                    Botany:{" "}
-                    <strong>{activePlan.neetLibraryAvailability.Botany}</strong>
-                  </span>
-                  <span className="text-slate-300">|</span>
-                  <span className="text-[#0B1C39]">
-                    Zoology:{" "}
-                    <strong>{activePlan.neetLibraryAvailability.Zoology}</strong>
-                  </span>
-                  {activePlan.neetLibraryAvailability.Biology > 0 && (
-                    <>
-                      <span className="text-slate-300">|</span>
-                      <span className="text-[#0B1C39]">
-                        Biology (Fallback):{" "}
-                        <strong>
-                          {activePlan.neetLibraryAvailability.Biology}
-                        </strong>
-                      </span>
-                    </>
+            {activePlan.track === "NEET" &&
+              activePlan.neetLibraryAvailability && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold bg-white border border-slate-200/90 rounded-xl px-3.5 py-2.5">
+                    <span className="inline-flex items-center gap-1 text-[#0D5EF4] font-bold">
+                      <Database className="w-3.5 h-3.5" />
+                      <span>Question Library Pool:</span>
+                    </span>
+                    <span className="text-[#0B1C39]">
+                      Physics:{" "}
+                      <strong>
+                        {activePlan.neetLibraryAvailability.Physics}
+                      </strong>
+                    </span>
+                    <span className="text-slate-300">|</span>
+                    <span className="text-[#0B1C39]">
+                      Chemistry:{" "}
+                      <strong>
+                        {activePlan.neetLibraryAvailability.Chemistry}
+                      </strong>
+                    </span>
+                    <span className="text-slate-300">|</span>
+                    <span className="text-[#0B1C39]">
+                      Botany:{" "}
+                      <strong>
+                        {activePlan.neetLibraryAvailability.Botany}
+                      </strong>
+                    </span>
+                    <span className="text-slate-300">|</span>
+                    <span className="text-[#0B1C39]">
+                      Zoology:{" "}
+                      <strong>
+                        {activePlan.neetLibraryAvailability.Zoology}
+                      </strong>
+                    </span>
+                    {activePlan.neetLibraryAvailability.Biology > 0 && (
+                      <>
+                        <span className="text-slate-300">|</span>
+                        <span className="text-[#0B1C39]">
+                          Biology (Fallback):{" "}
+                          <strong>
+                            {activePlan.neetLibraryAvailability.Biology}
+                          </strong>
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {activePlan.neetLibraryWarnings.length > 0 && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      <ul className="space-y-0.5">
+                        {activePlan.neetLibraryWarnings.map((w) => (
+                          <li key={w}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
                 </div>
-
-                {activePlan.neetLibraryWarnings.length > 0 && (
-                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                    <ul className="space-y-0.5">
-                      {activePlan.neetLibraryWarnings.map((w) => (
-                        <li key={w}>{w}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
+              )}
           </div>
 
-          {/* Optional Series Grouping Toggle */}
           <div className="px-6 py-3 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B1C39]">
               <input
@@ -709,8 +786,7 @@ export default function AdminFullTestBundlePage() {
               </span>
             </label>
             <span className="text-[11px] font-semibold text-[#5C6B7F]">
-              Each combined paper is created with Price ₹59, +4 / -1 scheme, and
-              Published visibility.
+              Forces +4 / -1 marks on every question · Price ₹59 · Published.
             </span>
           </div>
 
@@ -758,119 +834,175 @@ export default function AdminFullTestBundlePage() {
                     <th className="py-3 px-4 w-14 text-center">Sr. No.</th>
                     <th className="py-3 px-4">Generated Title</th>
                     <th className="py-3 px-4">Source</th>
-                    <th className="py-3 px-4">Subject Breakdown &amp; Inputs</th>
+                    <th className="py-3 px-4">Subject Breakdown &amp; Adjustments</th>
                     <th className="py-3 px-4 text-center">Total Qs</th>
-                    <th className="py-3 px-4 text-center">Marks</th>
+                    <th className="py-3 px-4 text-center">Total Marks</th>
                     <th className="py-3 px-4 text-center">Price</th>
                     <th className="py-3 px-4 text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {activePlan.plannedTests.map((t, idx) => (
-                    <tr key={t.title} className="hover:bg-[#F8FBFF] align-top">
-                      <td className="py-3 px-4 text-center font-bold text-[#5C6B7F] tabular-nums">
-                        {idx + 1}
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-bold text-[#0B1C39]">{t.title}</p>
-                        <p className="text-[11px] text-[#5C6B7F]">
-                          {t.mainCategory} · {t.examCategory} ·{" "}
-                          {t.durationMinutes} min
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {t.sourceType === "QUESTION_LIBRARY" ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px]">
-                            From Question Library
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4] border border-blue-200 font-bold text-[11px]">
-                            Combined Papers
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 space-y-1.5">
-                        {t.sourceType === "COMBINED_PAPERS" &&
-                          t.sourcePapers.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {t.sourcePapers.map((sp) => (
-                                <span
-                                  key={sp.paperId}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F4F7FB] border border-slate-200/80 text-[11px] font-semibold text-[#0B1C39]"
-                                >
-                                  <span className="text-[#0D5EF4] font-bold">
-                                    {sp.subject}:
+                  {activePlan.plannedTests.map((t, idx) => {
+                    const adj = t.neetAdjustment;
+                    const trimmedLabels: string[] = [];
+                    const toppedLabels: string[] = [];
+                    if (adj && t.sourceType === "COMBINED_PAPERS") {
+                      if (adj.Physics.trimmed > 0) {
+                        trimmedLabels.push(`Phy -${adj.Physics.trimmed}`);
+                      }
+                      if (adj.Chemistry.trimmed > 0) {
+                        trimmedLabels.push(`Chem -${adj.Chemistry.trimmed}`);
+                      }
+                      if (adj.Biology.trimmed > 0) {
+                        trimmedLabels.push(`Bio -${adj.Biology.trimmed}`);
+                      }
+                      if (adj.Physics.toppedUp > 0) {
+                        toppedLabels.push(`Phy +${adj.Physics.toppedUp}`);
+                      }
+                      if (adj.Chemistry.toppedUp > 0) {
+                        toppedLabels.push(`Chem +${adj.Chemistry.toppedUp}`);
+                      }
+                      if (adj.Biology.toppedUp > 0) {
+                        toppedLabels.push(`Bio +${adj.Biology.toppedUp}`);
+                      }
+                    }
+
+                    const bioTotal =
+                      t.subjectBreakdown.Botany +
+                      t.subjectBreakdown.Zoology +
+                      t.subjectBreakdown.Biology;
+
+                    return (
+                      <tr key={t.title} className="hover:bg-[#F8FBFF] align-top">
+                        <td className="py-3 px-4 text-center font-bold text-[#5C6B7F] tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="font-bold text-[#0B1C39]">{t.title}</p>
+                          <p className="text-[11px] text-[#5C6B7F]">
+                            {t.mainCategory} · {t.examCategory} ·{" "}
+                            {t.durationMinutes} min
+                          </p>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {t.sourceType === "QUESTION_LIBRARY" ? (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px]">
+                              From Question Library
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4] border border-blue-200 font-bold text-[11px]">
+                              Combined Papers
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 space-y-1.5">
+                          {t.sourceType === "COMBINED_PAPERS" &&
+                            t.sourcePapers.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {t.sourcePapers.map((sp) => (
+                                  <span
+                                    key={sp.paperId}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F4F7FB] border border-slate-200/80 text-[11px] font-semibold text-[#0B1C39]"
+                                  >
+                                    <span className="text-[#0D5EF4] font-bold">
+                                      {sp.subject}:
+                                    </span>
+                                    <span className="truncate max-w-[140px]">
+                                      {sp.paperTitle}
+                                    </span>
+                                    <span className="text-[#5C6B7F]">
+                                      ({sp.questionCount})
+                                    </span>
                                   </span>
-                                  <span className="truncate max-w-[140px]">
-                                    {sp.paperTitle}
-                                  </span>
-                                  <span className="text-[#5C6B7F]">
-                                    ({sp.questionCount})
-                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                          {activePlan.track === "NEET" ? (
+                            <p className="text-[11px] text-[#5C6B7F]">
+                              Phy:{" "}
+                              <strong>{t.subjectBreakdown.Physics}</strong> ·
+                              Chem:{" "}
+                              <strong>{t.subjectBreakdown.Chemistry}</strong> ·
+                              Bio: <strong>{bioTotal}</strong>{" "}
+                              <span className="text-[10px]">
+                                (Bot {t.subjectBreakdown.Botany} / Zoo{" "}
+                                {t.subjectBreakdown.Zoology}
+                                {t.subjectBreakdown.Biology > 0
+                                  ? ` / Bio ${t.subjectBreakdown.Biology}`
+                                  : ""}
+                                )
+                              </span>
+                            </p>
+                          ) : (
+                            <p className="text-[11px] text-[#5C6B7F]">
+                              Phy:{" "}
+                              <strong>{t.subjectBreakdown.Physics}</strong> ·
+                              Chem:{" "}
+                              <strong>{t.subjectBreakdown.Chemistry}</strong> ·
+                              Math:{" "}
+                              <strong>{t.subjectBreakdown.Mathematics}</strong>
+                            </p>
+                          )}
+
+                          {(trimmedLabels.length > 0 ||
+                            toppedLabels.length > 0) && (
+                            <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                              {trimmedLabels.length > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-slate-100 text-[#0B1C39]">
+                                  Trimmed: {trimmedLabels.join(", ")}
                                 </span>
-                              ))}
+                              )}
+                              {toppedLabels.length > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  Topped Up from Library:{" "}
+                                  {toppedLabels.join(", ")}
+                                </span>
+                              )}
                             </div>
                           )}
 
-                        {activePlan.track === "NEET" ? (
-                          <p className="text-[11px] text-[#5C6B7F]">
-                            Phy: <strong>{t.subjectBreakdown.Physics}</strong>{" "}
-                            · Chem:{" "}
-                            <strong>{t.subjectBreakdown.Chemistry}</strong> ·
-                            Bot: <strong>{t.subjectBreakdown.Botany}</strong> ·
-                            Zoo: <strong>{t.subjectBreakdown.Zoology}</strong>
-                            {t.subjectBreakdown.Biology > 0 && (
-                              <>
-                                {" "}
-                                · Bio:{" "}
-                                <strong>{t.subjectBreakdown.Biology}</strong>
-                              </>
-                            )}
-                          </p>
-                        ) : (
-                          <p className="text-[11px] text-[#5C6B7F]">
-                            Phy: <strong>{t.subjectBreakdown.Physics}</strong>{" "}
-                            · Chem:{" "}
-                            <strong>{t.subjectBreakdown.Chemistry}</strong> ·
-                            Math:{" "}
-                            <strong>{t.subjectBreakdown.Mathematics}</strong>
-                          </p>
-                        )}
-
-                        {t.shortageWarning && (
-                          <p className="text-[11px] font-semibold text-amber-700">
-                            {t.shortageWarning}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-center font-bold text-[#0B1C39]">
-                        {t.totalQuestions}
-                      </td>
-                      <td className="py-3 px-4 text-center font-bold text-[#0B1C39]">
-                        {t.totalMarks}
-                      </td>
-                      <td className="py-3 px-4 text-center font-bold text-[#0D5EF4]">
-                        ₹{t.price}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {t.isDuplicate ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[11px]">
-                            Exists · Skip
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">
-                            Ready
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                          {t.shortageWarning && (
+                            <p className="text-[11px] font-semibold text-amber-700">
+                              {t.shortageWarning}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-center font-bold text-[#0B1C39]">
+                          {t.totalQuestions}
+                        </td>
+                        <td className="py-3 px-4 text-center font-bold text-[#0B1C39]">
+                          {t.totalMarks}
+                        </td>
+                        <td className="py-3 px-4 text-center font-bold text-[#0D5EF4]">
+                          ₹{t.price}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {t.isDuplicate ? (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[11px]">
+                              Exists · Skip
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">
+                              Ready
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
         </div>
       </div>
+
+      <FixTestMarksModal
+        open={showFixMarksModal}
+        onClose={() => setShowFixMarksModal(false)}
+        onCompleted={loadPools}
+      />
     </AdminShell>
   );
 }
