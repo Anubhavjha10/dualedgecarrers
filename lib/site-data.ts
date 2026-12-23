@@ -34,6 +34,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "About Us", href: "/about" },
   { label: "Engineering", href: "/engineering-admissions" },
   { label: "Medical", href: "/medical-admissions" },
+  { label: "Tests", href: "/tests" },
   { label: "Admission Profiling", href: "/admission-profiling" },
   { label: "Contact", href: "/contact" },
 ];

@@ -175,7 +175,7 @@ export default function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative px-2.5 xl:px-3 py-2 text-[13.5px] xl:text-[14px] font-semibold whitespace-nowrap transition-colors ${
+                className={`relative px-2 xl:px-3 py-2 text-[13px] xl:text-[14px] font-semibold whitespace-nowrap transition-colors ${
                   isActive
                     ? "text-[#0D5EF4]"
                     : "text-[#0B1C39] hover:text-[#0D5EF4]"
