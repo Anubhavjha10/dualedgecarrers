@@ -4,9 +4,11 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Cpu,
+  Database,
   Layers,
   Loader2,
   Play,
@@ -31,7 +33,8 @@ import type { TestPaper, TestQuestion } from "@/lib/types/platform";
 
 interface BundleExecutionReport {
   trackLabel: string;
-  createdCount: number;
+  createdFromPapers: number;
+  createdFromLibrary: number;
   skippedDuplicateCount: number;
   failedItems: Array<{ title: string; error: string }>;
   createdTitles: string[];
@@ -48,6 +51,8 @@ export default function AdminFullTestBundlePage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [activeTrack, setActiveTrack] = useState<BundleExamTrack>("JEE_MAIN");
+  const [neetDesiredInput, setNeetDesiredInput] = useState<string>("");
+  const [neetDesiredTouched, setNeetDesiredTouched] = useState(false);
   const [groupInTestSeries, setGroupInTestSeries] = useState(false);
 
   const [generating, setGenerating] = useState(false);
@@ -94,7 +99,8 @@ export default function AdminFullTestBundlePage() {
     [allPapers, libraryQuestions]
   );
 
-  const neetPlan = useMemo(
+  // Compute baseline NEET detected count first so input defaults cleanly to detectedBundles
+  const neetBaselinePlan = useMemo(
     () =>
       buildFullCourseBundlePlan({
         track: "NEET",
@@ -102,6 +108,31 @@ export default function AdminFullTestBundlePage() {
         libraryQuestions,
       }),
     [allPapers, libraryQuestions]
+  );
+
+  useEffect(() => {
+    if (!loadingPools && !neetDesiredTouched) {
+      setNeetDesiredInput(String(neetBaselinePlan.detectedBundles));
+    }
+  }, [loadingPools, neetBaselinePlan.detectedBundles, neetDesiredTouched]);
+
+  const parsedNeetDesired = useMemo(() => {
+    if (!neetDesiredTouched || neetDesiredInput.trim() === "") {
+      return neetBaselinePlan.detectedBundles;
+    }
+    const n = Number.parseInt(neetDesiredInput, 10);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  }, [neetDesiredTouched, neetDesiredInput, neetBaselinePlan.detectedBundles]);
+
+  const neetPlan = useMemo(
+    () =>
+      buildFullCourseBundlePlan({
+        track: "NEET",
+        allPapers,
+        libraryQuestions,
+        totalDesiredNeetTests: parsedNeetDesired,
+      }),
+    [allPapers, libraryQuestions, parsedNeetDesired]
   );
 
   const activePlan = activeTrack === "JEE_MAIN" ? jeePlan : neetPlan;
@@ -115,7 +146,8 @@ export default function AdminFullTestBundlePage() {
     setGenerating(true);
     setReport(null);
 
-    let createdCount = 0;
+    let createdFromPapers = 0;
+    let createdFromLibrary = 0;
     const createdIds: string[] = [];
     const createdTitles: string[] = [];
     const failedItems: Array<{ title: string; error: string }> = [];
@@ -153,7 +185,11 @@ export default function AdminFullTestBundlePage() {
           ],
           questionIds: spec.questionIds,
         });
-        createdCount += 1;
+        if (spec.sourceType === "QUESTION_LIBRARY") {
+          createdFromLibrary += 1;
+        } else {
+          createdFromPapers += 1;
+        }
         createdIds.push(saved.id);
         createdTitles.push(spec.title);
       } catch (err) {
@@ -199,7 +235,8 @@ export default function AdminFullTestBundlePage() {
     setProgress(null);
     setReport({
       trackLabel: plan.trackLabel,
-      createdCount,
+      createdFromPapers,
+      createdFromLibrary,
       skippedDuplicateCount: plan.duplicateCount,
       failedItems,
       createdTitles,
@@ -216,54 +253,56 @@ export default function AdminFullTestBundlePage() {
   return (
     <AdminShell
       title="Full Test Bundle Automation"
-      subtitle="Combine single-subject papers into complete JEE Main & NEET Full Course Tests without modifying or deleting original papers."
+      subtitle="Combine single-subject papers into complete JEE Main & NEET Full Course Tests, or auto-generate additional NEET tests from the Question Library."
     >
       <div className="space-y-6">
         {/* Top Action Cards */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* JEE Main Card */}
           <div
-            className={`rounded-2xl border p-6 transition-all bg-white ${
+            className={`rounded-2xl border p-6 transition-all bg-white flex flex-col justify-between ${
               activeTrack === "JEE_MAIN"
                 ? "border-[#0D5EF4] ring-2 ring-[#0D5EF4]/15 shadow-sm"
                 : "border-slate-200 hover:border-slate-300"
             }`}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-xl bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center shrink-0">
-                  <Cpu className="w-5 h-5" />
+            <div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center shrink-0">
+                    <Cpu className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#0D5EF4]">
+                      Engineering · JEE Main
+                    </span>
+                    <h2 className="text-lg font-bold text-[#0B1C39]">
+                      Generate JEE Full Course Tests
+                    </h2>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#0D5EF4]">
-                    Engineering · JEE Main
-                  </span>
-                  <h2 className="text-lg font-bold text-[#0B1C39]">
-                    Generate JEE Full Course Tests
-                  </h2>
-                </div>
+                <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-[#EFF7FF] text-[#0D5EF4]">
+                  ₹59 / Test
+                </span>
               </div>
-              <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-[#EFF7FF] text-[#0D5EF4]">
-                ₹59 / Test
-              </span>
-            </div>
 
-            <p className="mt-3 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
-              Pairs 1 unique 25-Q Physics + 1 unique 25-Q Chemistry + 1 unique
-              25-Q Mathematics paper into <strong>75 Qs · 300 Marks</strong> (+4
-              / -1).
-            </p>
+              <p className="mt-3 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
+                Pairs 1 unique 25-Q Physics + 1 unique 25-Q Chemistry + 1 unique
+                25-Q Mathematics paper into <strong>75 Qs · 300 Marks</strong>{" "}
+                (+4 / -1).
+              </p>
 
-            <div className="mt-4 rounded-xl bg-[#F7FAFE] border border-slate-200/80 px-4 py-3 text-xs font-semibold text-[#0B1C39] flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Physics: {jeePlan.pools[0]?.count ?? 0}, Chemistry:{" "}
-                {jeePlan.pools[1]?.count ?? 0}, Maths:{" "}
-                {jeePlan.pools[2]?.count ?? 0}
-              </span>
-              <span className="text-[#0D5EF4] font-bold">
-                Can create {jeePlan.creatableCount} new ({jeePlan.maxBundles}{" "}
-                max)
-              </span>
+              <div className="mt-4 rounded-xl bg-[#F7FAFE] border border-slate-200/80 px-4 py-3 text-xs font-semibold text-[#0B1C39] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Physics: {jeePlan.pools[0]?.count ?? 0} | Chemistry:{" "}
+                  {jeePlan.pools[1]?.count ?? 0} | Maths:{" "}
+                  {jeePlan.pools[2]?.count ?? 0}
+                </span>
+                <span className="text-[#0D5EF4] font-bold">
+                  Can create {jeePlan.creatableCount} new ({jeePlan.maxBundles}{" "}
+                  max)
+                </span>
+              </div>
             </div>
 
             <button
@@ -273,7 +312,7 @@ export default function AdminFullTestBundlePage() {
                 setActiveTrack("JEE_MAIN");
                 setReport(null);
               }}
-              className={`mt-4 w-full inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-bold py-2.5 px-4 rounded-xl transition-colors ${
+              className={`mt-5 w-full inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-bold py-2.5 px-4 rounded-xl transition-colors ${
                 activeTrack === "JEE_MAIN"
                   ? "bg-[#0D5EF4] text-white"
                   : "bg-[#EFF7FF] text-[#0D5EF4] hover:bg-blue-100"
@@ -284,49 +323,86 @@ export default function AdminFullTestBundlePage() {
             </button>
           </div>
 
-          {/* NEET Card */}
+          {/* NEET Card with Combined Biology Pool + Total NEET Tests Needed Input */}
           <div
-            className={`rounded-2xl border p-6 transition-all bg-white ${
+            className={`rounded-2xl border p-6 transition-all bg-white flex flex-col justify-between ${
               activeTrack === "NEET"
                 ? "border-[#0D5EF4] ring-2 ring-[#0D5EF4]/15 shadow-sm"
                 : "border-slate-200 hover:border-slate-300"
             }`}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-xl bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center shrink-0">
-                  <Stethoscope className="w-5 h-5" />
+            <div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-[#EFF7FF] text-[#0D5EF4] flex items-center justify-center shrink-0">
+                    <Stethoscope className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#0D5EF4]">
+                      Medical · NEET
+                    </span>
+                    <h2 className="text-lg font-bold text-[#0B1C39]">
+                      Generate NEET Full Course Tests
+                    </h2>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#0D5EF4]">
-                    Medical · NEET
-                  </span>
-                  <h2 className="text-lg font-bold text-[#0B1C39]">
-                    Generate NEET Full Course Tests
-                  </h2>
-                </div>
+                <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-[#EFF7FF] text-[#0D5EF4]">
+                  ₹59 / Test
+                </span>
               </div>
-              <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-[#EFF7FF] text-[#0D5EF4]">
-                ₹59 / Test
-              </span>
-            </div>
 
-            <p className="mt-3 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
-              Pairs 1 unique Physics + 1 Chemistry + 1 Botany + 1 Zoology
-              single-subject paper with <strong>+4 / -1</strong> marking scheme.
-            </p>
+              <p className="mt-3 text-xs sm:text-sm text-[#5C6B7F] leading-relaxed">
+                Pairs Physics + Chemistry + Combined Biology papers (with
+                Botany/Zoology fallback), and auto-generates additional 200-Q
+                tests (50 Phy + 50 Chem + 50 Bot + 50 Zoo) from the Question
+                Library if more are needed.
+              </p>
 
-            <div className="mt-4 rounded-xl bg-[#F7FAFE] border border-slate-200/80 px-4 py-3 text-xs font-semibold text-[#0B1C39] flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Physics: {neetPlan.pools[0]?.count ?? 0}, Chemistry:{" "}
-                {neetPlan.pools[1]?.count ?? 0}, Botany:{" "}
-                {neetPlan.pools[2]?.count ?? 0}, Zoology:{" "}
-                {neetPlan.pools[3]?.count ?? 0}
-              </span>
-              <span className="text-[#0D5EF4] font-bold">
-                Can create {neetPlan.creatableCount} new ({neetPlan.maxBundles}{" "}
-                max)
-              </span>
+              <div className="mt-4 rounded-xl bg-[#F7FAFE] border border-slate-200/80 px-4 py-3 text-xs font-semibold text-[#0B1C39] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Detected Paper Bundles: {neetBaselinePlan.detectedBundles}{" "}
+                  (Physics: {neetBaselinePlan.pools[0]?.count ?? 0} | Chemistry:{" "}
+                  {neetBaselinePlan.pools[1]?.count ?? 0} | Biology:{" "}
+                  {neetBaselinePlan.pools[2]?.count ?? 0})
+                </span>
+              </div>
+
+              <div className="mt-3 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="total-neet-tests-input"
+                    className="text-xs font-bold text-[#0B1C39]"
+                  >
+                    Total NEET Tests Needed
+                  </label>
+                  <input
+                    id="total-neet-tests-input"
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={generating}
+                    value={neetDesiredInput}
+                    onChange={(e) => {
+                      setNeetDesiredTouched(true);
+                      setNeetDesiredInput(e.target.value);
+                      setActiveTrack("NEET");
+                      setReport(null);
+                    }}
+                    className="w-28 rounded-lg bg-[#F3F6FA] border border-slate-200 px-3 py-1.5 text-sm font-bold text-[#0B1C39] text-center focus:bg-white focus:border-[#0D5EF4] focus:outline-none"
+                  />
+                </div>
+                <p className="text-[11px] text-[#5C6B7F]">
+                  {neetBaselinePlan.detectedBundles} bundle
+                  {neetBaselinePlan.detectedBundles === 1 ? "" : "s"} can be
+                  built from existing papers. Enter{" "}
+                  {neetBaselinePlan.detectedBundles > 0
+                    ? `${neetBaselinePlan.detectedBundles + 9}`
+                    : "e.g. 15"}{" "}
+                  to auto-generate{" "}
+                  {neetBaselinePlan.detectedBundles > 0 ? "9" : "15"} more from
+                  the Question Library.
+                </p>
+              </div>
             </div>
 
             <button
@@ -342,7 +418,9 @@ export default function AdminFullTestBundlePage() {
                   : "bg-[#EFF7FF] text-[#0D5EF4] hover:bg-blue-100"
               }`}
             >
-              <span>Preview NEET Full Course Tests</span>
+              <span>
+                Preview NEET Full Course Tests ({neetPlan.creatableCount} ready)
+              </span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -413,13 +491,21 @@ export default function AdminFullTestBundlePage() {
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
               <div className="bg-white rounded-xl border border-slate-200/80 p-3.5">
                 <span className="block text-xl font-extrabold text-emerald-700">
-                  {report.createdCount}
+                  {report.createdFromPapers}
                 </span>
                 <span className="text-xs font-semibold text-[#5C6B7F]">
-                  Created
+                  Created from Papers
+                </span>
+              </div>
+              <div className="bg-white rounded-xl border border-slate-200/80 p-3.5">
+                <span className="block text-xl font-extrabold text-[#0D5EF4]">
+                  {report.createdFromLibrary}
+                </span>
+                <span className="text-xs font-semibold text-[#5C6B7F]">
+                  Created from Library
                 </span>
               </div>
               <div className="bg-white rounded-xl border border-slate-200/80 p-3.5">
@@ -466,60 +552,146 @@ export default function AdminFullTestBundlePage() {
 
         {/* Dry-Run Preview Panel */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-100 bg-[#FAFCFF] flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-[#0D5EF4]" />
-                <h3 className="text-base font-bold text-[#0B1C39]">
-                  Dry-Run Preview — {activePlan.trackLabel}
-                </h3>
-              </div>
-              <p className="text-xs text-[#5C6B7F] mt-0.5">
-                {activePlan.pools.map((p) => `${p.subject}: ${p.count}`).join(", ")}{" "}
-                → Can create{" "}
-                <strong className="text-[#0D5EF4]">
-                  {activePlan.maxBundles} Full Course Test
-                  {activePlan.maxBundles === 1 ? "" : "s"}
-                </strong>{" "}
-                ({activePlan.creatableCount} new, {activePlan.duplicateCount}{" "}
-                already existing). Original single-subject papers remain
-                untouched.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={loadingPools || generating}
-                onClick={() => void loadPools()}
-                className="inline-flex items-center gap-1.5 bg-[#EFF7FF] hover:bg-blue-100 disabled:opacity-55 text-[#0D5EF4] text-xs font-bold px-3.5 py-2 rounded-xl transition-colors"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${loadingPools ? "animate-spin" : ""}`}
-                />
-                <span>Refresh Pools</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={
-                  loadingPools || generating || activePlan.creatableCount === 0
-                }
-                onClick={() => void handleConfirmAndGenerate()}
-                className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-50 text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-xs transition-colors"
-              >
-                {generating ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+          <div className="px-6 py-4 border-b border-slate-100 bg-[#FAFCFF] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[#0D5EF4]" />
+                  <h3 className="text-base font-bold text-[#0B1C39]">
+                    Dry-Run Preview — {activePlan.trackLabel}
+                  </h3>
+                </div>
+                {activePlan.track === "JEE_MAIN" ? (
+                  <p className="text-xs text-[#5C6B7F] mt-0.5">
+                    {activePlan.pools
+                      .map((p) => `${p.subject}: ${p.count}`)
+                      .join(", ")}{" "}
+                    → Can create{" "}
+                    <strong className="text-[#0D5EF4]">
+                      {activePlan.maxBundles} Full Course Test
+                      {activePlan.maxBundles === 1 ? "" : "s"}
+                    </strong>{" "}
+                    ({activePlan.creatableCount} new,{" "}
+                    {activePlan.duplicateCount} already existing).
+                  </p>
                 ) : (
-                  <Play className="w-4 h-4" />
+                  <div className="text-xs text-[#5C6B7F] mt-1 space-y-0.5">
+                    <p>
+                      <strong className="text-[#0B1C39]">
+                        Detected Paper Bundles:
+                      </strong>{" "}
+                      {activePlan.detectedBundles} (
+                      {activePlan.pools
+                        .map((p) => `${p.subject}: ${p.count}`)
+                        .join(" | ")}
+                      )
+                    </p>
+                    <p>
+                      <strong className="text-[#0D5EF4]">
+                        Auto-Generated from Library:
+                      </strong>{" "}
+                      {activePlan.fromLibraryCount} (Total Needed:{" "}
+                      {activePlan.totalDesired}) · New to Create:{" "}
+                      <strong className="text-[#0B1C39]">
+                        {activePlan.creatableCount}
+                      </strong>{" "}
+                      · Duplicates to Skip: {activePlan.duplicateCount}
+                    </p>
+                  </div>
                 )}
-                <span>
-                  {generating
-                    ? "Generating..."
-                    : `Confirm & Generate All (${activePlan.creatableCount})`}
-                </span>
-              </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={loadingPools || generating}
+                  onClick={() => void loadPools()}
+                  className="inline-flex items-center gap-1.5 bg-[#EFF7FF] hover:bg-blue-100 disabled:opacity-55 text-[#0D5EF4] text-xs font-bold px-3.5 py-2 rounded-xl transition-colors"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${loadingPools ? "animate-spin" : ""}`}
+                  />
+                  <span>Refresh Pools</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={
+                    loadingPools ||
+                    generating ||
+                    activePlan.creatableCount === 0
+                  }
+                  onClick={() => void handleConfirmAndGenerate()}
+                  className="inline-flex items-center gap-2 bg-[#0D5EF4] hover:bg-[#0A4BD0] disabled:opacity-50 text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl shadow-xs transition-colors"
+                >
+                  {generating ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Play className="w-4 h-4" />
+                  )}
+                  <span>
+                    {generating
+                      ? "Generating..."
+                      : `Confirm & Generate All (${activePlan.creatableCount})`}
+                  </span>
+                </button>
+              </div>
             </div>
+
+            {/* NEET Question Library Availability & Warnings */}
+            {activePlan.track === "NEET" && activePlan.neetLibraryAvailability && (
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold bg-white border border-slate-200/90 rounded-xl px-3.5 py-2.5">
+                  <span className="inline-flex items-center gap-1 text-[#0D5EF4] font-bold">
+                    <Database className="w-3.5 h-3.5" />
+                    <span>Question Library Pool:</span>
+                  </span>
+                  <span className="text-[#0B1C39]">
+                    Physics:{" "}
+                    <strong>{activePlan.neetLibraryAvailability.Physics}</strong>
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span className="text-[#0B1C39]">
+                    Chemistry:{" "}
+                    <strong>
+                      {activePlan.neetLibraryAvailability.Chemistry}
+                    </strong>
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span className="text-[#0B1C39]">
+                    Botany:{" "}
+                    <strong>{activePlan.neetLibraryAvailability.Botany}</strong>
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span className="text-[#0B1C39]">
+                    Zoology:{" "}
+                    <strong>{activePlan.neetLibraryAvailability.Zoology}</strong>
+                  </span>
+                  {activePlan.neetLibraryAvailability.Biology > 0 && (
+                    <>
+                      <span className="text-slate-300">|</span>
+                      <span className="text-[#0B1C39]">
+                        Biology (Fallback):{" "}
+                        <strong>
+                          {activePlan.neetLibraryAvailability.Biology}
+                        </strong>
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {activePlan.neetLibraryWarnings.length > 0 && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <ul className="space-y-0.5">
+                      {activePlan.neetLibraryWarnings.map((w) => (
+                        <li key={w}>{w}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Optional Series Grouping Toggle */}
@@ -546,7 +718,7 @@ export default function AdminFullTestBundlePage() {
             <div className="p-10 text-center space-y-2">
               <Loader2 className="w-6 h-6 animate-spin text-[#0D5EF4] mx-auto" />
               <p className="text-xs font-semibold text-[#5C6B7F]">
-                Scanning single-subject paper pools...
+                Scanning single-subject paper pools &amp; Question Library...
               </p>
             </div>
           ) : loadError ? (
@@ -568,12 +740,14 @@ export default function AdminFullTestBundlePage() {
           ) : activePlan.plannedTests.length === 0 ? (
             <div className="p-10 text-center space-y-2">
               <p className="text-sm font-bold text-[#0B1C39]">
-                Insufficient Single-Subject Papers to Form Full Course Tests
+                {activeTrack === "JEE_MAIN"
+                  ? "Insufficient Single-Subject Papers to Form JEE Full Course Tests"
+                  : "No NEET Full Course Tests Planned"}
               </p>
               <p className="text-xs text-[#5C6B7F] max-w-lg mx-auto">
                 {activeTrack === "JEE_MAIN"
                   ? "At least 1 single-subject Physics (25 Qs), 1 Chemistry (25 Qs), and 1 Mathematics (25 Qs) paper under Engineering / JEE Main are required."
-                  : "At least 1 single-subject Physics, 1 Chemistry, 1 Botany, and 1 Zoology paper under Medical / NEET are required."}
+                  : "Enter a Total NEET Tests Needed count above 0 to auto-generate tests from the Question Library, or add single-subject Physics, Chemistry, and Biology papers."}
               </p>
             </div>
           ) : (
@@ -583,16 +757,17 @@ export default function AdminFullTestBundlePage() {
                   <tr>
                     <th className="py-3 px-4 w-14 text-center">Sr. No.</th>
                     <th className="py-3 px-4">Generated Title</th>
-                    <th className="py-3 px-4">Source Papers Combined</th>
-                    <th className="py-3 px-4 text-center">Total Questions</th>
-                    <th className="py-3 px-4 text-center">Total Marks</th>
+                    <th className="py-3 px-4">Source</th>
+                    <th className="py-3 px-4">Subject Breakdown &amp; Inputs</th>
+                    <th className="py-3 px-4 text-center">Total Qs</th>
+                    <th className="py-3 px-4 text-center">Marks</th>
                     <th className="py-3 px-4 text-center">Price</th>
                     <th className="py-3 px-4 text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {activePlan.plannedTests.map((t, idx) => (
-                    <tr key={t.title} className="hover:bg-[#F8FBFF]">
+                    <tr key={t.title} className="hover:bg-[#F8FBFF] align-top">
                       <td className="py-3 px-4 text-center font-bold text-[#5C6B7F] tabular-nums">
                         {idx + 1}
                       </td>
@@ -603,25 +778,70 @@ export default function AdminFullTestBundlePage() {
                           {t.durationMinutes} min
                         </p>
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="flex flex-wrap gap-1.5">
-                          {t.sourcePapers.map((sp) => (
-                            <span
-                              key={sp.paperId}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F4F7FB] border border-slate-200/80 text-[11px] font-semibold text-[#0B1C39]"
-                            >
-                              <span className="text-[#0D5EF4] font-bold">
-                                {sp.subject}:
-                              </span>
-                              <span className="truncate max-w-[160px]">
-                                {sp.paperTitle}
-                              </span>
-                              <span className="text-[#5C6B7F]">
-                                ({sp.questionCount})
-                              </span>
-                            </span>
-                          ))}
-                        </div>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {t.sourceType === "QUESTION_LIBRARY" ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px]">
+                            From Question Library
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#EFF7FF] text-[#0D5EF4] border border-blue-200 font-bold text-[11px]">
+                            Combined Papers
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 space-y-1.5">
+                        {t.sourceType === "COMBINED_PAPERS" &&
+                          t.sourcePapers.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {t.sourcePapers.map((sp) => (
+                                <span
+                                  key={sp.paperId}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F4F7FB] border border-slate-200/80 text-[11px] font-semibold text-[#0B1C39]"
+                                >
+                                  <span className="text-[#0D5EF4] font-bold">
+                                    {sp.subject}:
+                                  </span>
+                                  <span className="truncate max-w-[140px]">
+                                    {sp.paperTitle}
+                                  </span>
+                                  <span className="text-[#5C6B7F]">
+                                    ({sp.questionCount})
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                        {activePlan.track === "NEET" ? (
+                          <p className="text-[11px] text-[#5C6B7F]">
+                            Phy: <strong>{t.subjectBreakdown.Physics}</strong>{" "}
+                            · Chem:{" "}
+                            <strong>{t.subjectBreakdown.Chemistry}</strong> ·
+                            Bot: <strong>{t.subjectBreakdown.Botany}</strong> ·
+                            Zoo: <strong>{t.subjectBreakdown.Zoology}</strong>
+                            {t.subjectBreakdown.Biology > 0 && (
+                              <>
+                                {" "}
+                                · Bio:{" "}
+                                <strong>{t.subjectBreakdown.Biology}</strong>
+                              </>
+                            )}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-[#5C6B7F]">
+                            Phy: <strong>{t.subjectBreakdown.Physics}</strong>{" "}
+                            · Chem:{" "}
+                            <strong>{t.subjectBreakdown.Chemistry}</strong> ·
+                            Math:{" "}
+                            <strong>{t.subjectBreakdown.Mathematics}</strong>
+                          </p>
+                        )}
+
+                        {t.shortageWarning && (
+                          <p className="text-[11px] font-semibold text-amber-700">
+                            {t.shortageWarning}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-center font-bold text-[#0B1C39]">
                         {t.totalQuestions}
