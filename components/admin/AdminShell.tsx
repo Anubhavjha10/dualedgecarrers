@@ -31,6 +31,8 @@ import {
 import { usePlatform } from "@/lib/context/PlatformContext";
 import ScrollReveal from "@/components/motion/ScrollReveal";
 
+const SHOW_FULL_TEST_BUNDLE = false;
+
 const ADMIN_NAV = [
   { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
   { label: "Students", href: "/admin/students", icon: Users },
@@ -45,7 +47,9 @@ const ADMIN_NAV = [
     icon: ClipboardList,
   },
   { label: "Packages Management", href: "/admin/packages", icon: Package },
-  { label: "Full Test Bundle", href: "/admin/full-test-bundle", icon: Layers },
+  ...(SHOW_FULL_TEST_BUNDLE
+    ? [{ label: "Full Test Bundle", href: "/admin/full-test-bundle", icon: Layers }]
+    : []),
   { label: "Tests & Series", href: "/admin/tests", icon: FileQuestion },
   { label: "Orders & Payments", href: "/admin/orders", icon: Receipt },
   { label: "Coupons", href: "/admin/coupons", icon: Tag },
